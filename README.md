@@ -11,8 +11,10 @@
 - [kernel-verification/](./kernel-verification/) — GPU kernel 正确性验证、数值一致性、自动生成
 - [agentic-rl/](./agentic-rl/) — Agent 化 RL、multi-agent / multi-LLM 训练框架
 - [verl/](./verl/) — verl (HybridFlow) RLHF 训练框架学习笔记
+- [sglang-omni/](./sglang-omni/) — SGLang-Omni 全模态推理框架学习笔记
 - [papers/](./papers/) — 论文阅读笔记
 - [daily/](./daily/) — 按日期记录的学习日志
+- [skill/](./skill/) — 自用 Claude Code skill 定义（同步到 `.claude/skills/`）
 - [assets/](./assets/) — 图片等资源
 
 ## 笔记规范
