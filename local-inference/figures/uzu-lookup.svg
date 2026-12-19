@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="216" viewBox="0 0 760 216" role="img" aria-labelledby="title">
+<title id="title">根据 Token 历史计算 N-gram 行号，从 SSD 仅读取命中的行到统一内存供 GPU 使用。</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif}.bg{fill:#ffffff}.sbg{stroke:#ffffff}.ink{fill:#162942}.sink{stroke:#162942}.sub{fill:#465c72}.ssub{stroke:#465c72}.rule{fill:#d2dce6}.srule{stroke:#d2dce6}.line{fill:#61758b}.sline{stroke:#61758b}.n{fill:#f1f5f9}.sn{stroke:#f1f5f9}.b{fill:#e6f0ff}.sb{stroke:#e6f0ff}.g{fill:#dcf6ef}.sg{stroke:#dcf6ef}.o{fill:#fff0d8}.so{stroke:#fff0d8}.p{fill:#f2eafe}.sp{stroke:#f2eafe}.B{fill:#144eb1}.sB{stroke:#144eb1}.G{fill:#006c5c}.sG{stroke:#006c5c}.O{fill:#924709}.sO{stroke:#924709}.P{fill:#6443ae}.sP{stroke:#6443ae}.N{fill:#344b63}.sN{stroke:#344b63}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.sbg{stroke:#0d1117}.ink{fill:#e6edf3}.sink{stroke:#e6edf3}.sub{fill:#adbfd1}.ssub{stroke:#adbfd1}.rule{fill:#354452}.srule{stroke:#354452}.line{fill:#9aafc3}.sline{stroke:#9aafc3}.n{fill:#192432}.sn{stroke:#192432}.b{fill:#122f52}.sb{stroke:#122f52}.g{fill:#0a3837}.sg{stroke:#0a3837}.o{fill:#402c15}.so{stroke:#402c15}.p{fill:#2e2448}.sp{stroke:#2e2448}.B{fill:#98c6ff}.sB{stroke:#98c6ff}.G{fill:#73e4ce}.sG{stroke:#73e4ce}.O{fill:#ffca80}.sO{stroke:#ffca80}.P{fill:#d2baff}.sP{stroke:#d2baff}.N{fill:#c5d3e1}.sN{stroke:#c5d3e1}}</style>
+<rect x="0" y="0" width="760" height="216" rx="0" class="bg"/>
+<text x="18" y="32" class="ink" font-size="20" font-weight="650" text-anchor="start">N-gram 查表</text>
+<text x="742" y="31" class="sub" font-size="17" font-weight="500" text-anchor="end">示例行号为 12、35、98</text>
+<rect x="18" y="82" width="176" height="77" rx="7" class="n"/>
+<text x="106" y="114.5" class="N" font-size="20" font-weight="650" text-anchor="middle">输入 Token</text>
+<text x="106" y="141.5" class="N" font-size="17" font-weight="500" text-anchor="middle">结合历史做哈希</text>
+<path d="M200 120 L286 120" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(293 120) rotate(0)"/>
+<text x="247" y="105" class="sub" font-size="17" font-weight="500" text-anchor="middle">行号</text>
+<rect x="300" y="50" width="143" height="155" rx="7" class="n"/>
+<text x="371" y="76" class="N" font-size="18" font-weight="650" text-anchor="middle">SSD 表</text>
+<rect x="311" y="85" width="121" height="23" rx="3" class="b"/>
+<text x="371" y="101" class="B" font-size="16" font-weight="550" text-anchor="middle">行 12</text>
+<text x="371" y="124" class="B" font-size="16" font-weight="550" text-anchor="middle">…</text>
+<rect x="311" y="131" width="121" height="23" rx="3" class="b"/>
+<text x="371" y="147" class="B" font-size="16" font-weight="550" text-anchor="middle">行 35</text>
+<text x="371" y="170" class="B" font-size="16" font-weight="550" text-anchor="middle">…</text>
+<rect x="311" y="177" width="121" height="23" rx="3" class="b"/>
+<text x="371" y="193" class="B" font-size="16" font-weight="550" text-anchor="middle">行 98</text>
+<path d="M450 120 L557 120" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(564 120) rotate(0)"/>
+<text x="507" y="105" class="sub" font-size="17" font-weight="500" text-anchor="middle">异步读取</text>
+<rect x="570" y="82" width="172" height="77" rx="7" class="g"/>
+<text x="656" y="114.5" class="G" font-size="20" font-weight="650" text-anchor="middle">统一内存</text>
+<text x="656" y="141.5" class="G" font-size="17" font-weight="500" text-anchor="middle">GPU 使用这 3 行</text>
+</svg>

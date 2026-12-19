@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="198" viewBox="0 0 760 198" role="img" aria-labelledby="title">
+<title id="title">三个 Expert 的权重分别占 4、6、8 MiB，起始偏移分别为 0、4、10 MiB，总长 18 MiB。</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif}.bg{fill:#ffffff}.sbg{stroke:#ffffff}.ink{fill:#162942}.sink{stroke:#162942}.sub{fill:#465c72}.ssub{stroke:#465c72}.rule{fill:#d2dce6}.srule{stroke:#d2dce6}.line{fill:#61758b}.sline{stroke:#61758b}.n{fill:#f1f5f9}.sn{stroke:#f1f5f9}.b{fill:#e6f0ff}.sb{stroke:#e6f0ff}.g{fill:#dcf6ef}.sg{stroke:#dcf6ef}.o{fill:#fff0d8}.so{stroke:#fff0d8}.p{fill:#f2eafe}.sp{stroke:#f2eafe}.B{fill:#144eb1}.sB{stroke:#144eb1}.G{fill:#006c5c}.sG{stroke:#006c5c}.O{fill:#924709}.sO{stroke:#924709}.P{fill:#6443ae}.sP{stroke:#6443ae}.N{fill:#344b63}.sN{stroke:#344b63}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.sbg{stroke:#0d1117}.ink{fill:#e6edf3}.sink{stroke:#e6edf3}.sub{fill:#adbfd1}.ssub{stroke:#adbfd1}.rule{fill:#354452}.srule{stroke:#354452}.line{fill:#9aafc3}.sline{stroke:#9aafc3}.n{fill:#192432}.sn{stroke:#192432}.b{fill:#122f52}.sb{stroke:#122f52}.g{fill:#0a3837}.sg{stroke:#0a3837}.o{fill:#402c15}.so{stroke:#402c15}.p{fill:#2e2448}.sp{stroke:#2e2448}.B{fill:#98c6ff}.sB{stroke:#98c6ff}.G{fill:#73e4ce}.sG{stroke:#73e4ce}.O{fill:#ffca80}.sO{stroke:#ffca80}.P{fill:#d2baff}.sP{stroke:#d2baff}.N{fill:#c5d3e1}.sN{stroke:#c5d3e1}}</style>
+<rect x="0" y="0" width="760" height="198" rx="0" class="bg"/>
+<text x="20" y="32" class="ink" font-size="20" font-weight="650" text-anchor="start">MiraiS · 连续存储的压缩权重</text>
+<text x="740" y="31" class="sub" font-size="17" font-weight="500" text-anchor="end">偏移量（MiB）</text>
+<text x="20" y="70" class="sub" font-size="18" font-weight="600" text-anchor="middle">0</text>
+<path d="M20 80 L20 95" fill="none" class="sline" stroke-width="1.5"/>
+<text x="180" y="70" class="sub" font-size="18" font-weight="600" text-anchor="middle">4</text>
+<path d="M180 80 L180 95" fill="none" class="sline" stroke-width="1.5"/>
+<text x="420" y="70" class="sub" font-size="18" font-weight="600" text-anchor="middle">10</text>
+<path d="M420 80 L420 95" fill="none" class="sline" stroke-width="1.5"/>
+<text x="740" y="70" class="sub" font-size="18" font-weight="600" text-anchor="middle">18</text>
+<path d="M740 80 L740 95" fill="none" class="sline" stroke-width="1.5"/>
+<rect x="21" y="98" width="158" height="75" rx="7" class="b"/>
+<text x="100" y="129.5" class="B" font-size="20" font-weight="650" text-anchor="middle">Expert 0</text>
+<text x="100" y="156.5" class="B" font-size="17" font-weight="500" text-anchor="middle">4 MiB</text>
+<rect x="181" y="98" width="238" height="75" rx="7" class="g"/>
+<text x="300" y="129.5" class="G" font-size="20" font-weight="650" text-anchor="middle">Expert 1</text>
+<text x="300" y="156.5" class="G" font-size="17" font-weight="500" text-anchor="middle">6 MiB</text>
+<rect x="421" y="98" width="318" height="75" rx="7" class="p"/>
+<text x="580" y="129.5" class="P" font-size="20" font-weight="650" text-anchor="middle">Expert 2</text>
+<text x="580" y="156.5" class="P" font-size="17" font-weight="500" text-anchor="middle">8 MiB</text>
+</svg>

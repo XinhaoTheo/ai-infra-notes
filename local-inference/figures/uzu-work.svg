@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="285" viewBox="0 0 760 285" role="img" aria-labelledby="title">
+<title id="title">MoeStaged 将四个专家的任务切为八个 Chunk，Worker 完成一个任务后可继续从共享队列取任务。</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif}.bg{fill:#ffffff}.sbg{stroke:#ffffff}.ink{fill:#162942}.sink{stroke:#162942}.sub{fill:#465c72}.ssub{stroke:#465c72}.rule{fill:#d2dce6}.srule{stroke:#d2dce6}.line{fill:#61758b}.sline{stroke:#61758b}.n{fill:#f1f5f9}.sn{stroke:#f1f5f9}.b{fill:#e6f0ff}.sb{stroke:#e6f0ff}.g{fill:#dcf6ef}.sg{stroke:#dcf6ef}.o{fill:#fff0d8}.so{stroke:#fff0d8}.p{fill:#f2eafe}.sp{stroke:#f2eafe}.B{fill:#144eb1}.sB{stroke:#144eb1}.G{fill:#006c5c}.sG{stroke:#006c5c}.O{fill:#924709}.sO{stroke:#924709}.P{fill:#6443ae}.sP{stroke:#6443ae}.N{fill:#344b63}.sN{stroke:#344b63}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.sbg{stroke:#0d1117}.ink{fill:#e6edf3}.sink{stroke:#e6edf3}.sub{fill:#adbfd1}.ssub{stroke:#adbfd1}.rule{fill:#354452}.srule{stroke:#354452}.line{fill:#9aafc3}.sline{stroke:#9aafc3}.n{fill:#192432}.sn{stroke:#192432}.b{fill:#122f52}.sb{stroke:#122f52}.g{fill:#0a3837}.sg{stroke:#0a3837}.o{fill:#402c15}.so{stroke:#402c15}.p{fill:#2e2448}.sp{stroke:#2e2448}.B{fill:#98c6ff}.sB{stroke:#98c6ff}.G{fill:#73e4ce}.sG{stroke:#73e4ce}.O{fill:#ffca80}.sO{stroke:#ffca80}.P{fill:#d2baff}.sP{stroke:#d2baff}.N{fill:#c5d3e1}.sN{stroke:#c5d3e1}}</style>
+<rect x="0" y="0" width="760" height="285" rx="0" class="bg"/>
+<text x="18" y="32" class="ink" font-size="20" font-weight="650" text-anchor="start">按 Expert 拆分任务</text>
+<text x="742" y="31" class="sub" font-size="17" font-weight="500" text-anchor="end">本例中每个 Chunk 最多 32 个 Token</text>
+<text x="18" y="76" class="ink" font-size="19" font-weight="650" text-anchor="start">E0</text>
+<text x="173" y="76" class="sub" font-size="17" font-weight="500" text-anchor="end">128 tokens</text>
+<rect x="190" y="51" width="128" height="37" rx="4" class="b"/>
+<text x="254" y="76" class="B" font-size="18" font-weight="650" text-anchor="middle">32</text>
+<rect x="327" y="51" width="128" height="37" rx="4" class="b"/>
+<text x="391" y="76" class="B" font-size="18" font-weight="650" text-anchor="middle">32</text>
+<rect x="464" y="51" width="128" height="37" rx="4" class="b"/>
+<text x="528" y="76" class="B" font-size="18" font-weight="650" text-anchor="middle">32</text>
+<rect x="601" y="51" width="128" height="37" rx="4" class="b"/>
+<text x="665" y="76" class="B" font-size="18" font-weight="650" text-anchor="middle">32</text>
+<text x="18" y="121" class="ink" font-size="19" font-weight="650" text-anchor="start">E1</text>
+<text x="173" y="121" class="sub" font-size="17" font-weight="500" text-anchor="end">12 tokens</text>
+<rect x="190" y="96" width="48" height="37" rx="4" class="p"/>
+<text x="214" y="121" class="P" font-size="18" font-weight="650" text-anchor="middle">12</text>
+<text x="18" y="166" class="ink" font-size="19" font-weight="650" text-anchor="start">E2</text>
+<text x="173" y="166" class="sub" font-size="17" font-weight="500" text-anchor="end">56 tokens</text>
+<rect x="190" y="141" width="128" height="37" rx="4" class="g"/>
+<text x="254" y="166" class="G" font-size="18" font-weight="650" text-anchor="middle">32</text>
+<rect x="327" y="141" width="96" height="37" rx="4" class="g"/>
+<text x="375" y="166" class="G" font-size="18" font-weight="650" text-anchor="middle">24</text>
+<text x="18" y="211" class="ink" font-size="19" font-weight="650" text-anchor="start">E3</text>
+<text x="173" y="211" class="sub" font-size="17" font-weight="500" text-anchor="end">4 tokens</text>
+<rect x="190" y="186" width="16" height="37" rx="4" class="o"/>
+<text x="214" y="211" class="O" font-size="17" font-weight="650" text-anchor="start">4</text>
+<path d="M18 237 L742 237" fill="none" class="srule" stroke-width="1.5"/>
+<text x="380" y="267" class="sub" font-size="17" font-weight="500" text-anchor="middle">共 8 个 Chunk，空闲 Worker 可以继续领取其他 Expert 的任务。</text>
+</svg>

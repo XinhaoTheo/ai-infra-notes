@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="273" viewBox="0 0 760 273" role="img" aria-labelledby="title">
+<title id="title">ARC 中 T1 再次命中时进入 T2。淘汰后，B1 或 B2 只记录专家标识。</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif}.bg{fill:#ffffff}.sbg{stroke:#ffffff}.ink{fill:#162942}.sink{stroke:#162942}.sub{fill:#465c72}.ssub{stroke:#465c72}.rule{fill:#d2dce6}.srule{stroke:#d2dce6}.line{fill:#61758b}.sline{stroke:#61758b}.n{fill:#f1f5f9}.sn{stroke:#f1f5f9}.b{fill:#e6f0ff}.sb{stroke:#e6f0ff}.g{fill:#dcf6ef}.sg{stroke:#dcf6ef}.o{fill:#fff0d8}.so{stroke:#fff0d8}.p{fill:#f2eafe}.sp{stroke:#f2eafe}.B{fill:#144eb1}.sB{stroke:#144eb1}.G{fill:#006c5c}.sG{stroke:#006c5c}.O{fill:#924709}.sO{stroke:#924709}.P{fill:#6443ae}.sP{stroke:#6443ae}.N{fill:#344b63}.sN{stroke:#344b63}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.sbg{stroke:#0d1117}.ink{fill:#e6edf3}.sink{stroke:#e6edf3}.sub{fill:#adbfd1}.ssub{stroke:#adbfd1}.rule{fill:#354452}.srule{stroke:#354452}.line{fill:#9aafc3}.sline{stroke:#9aafc3}.n{fill:#192432}.sn{stroke:#192432}.b{fill:#122f52}.sb{stroke:#122f52}.g{fill:#0a3837}.sg{stroke:#0a3837}.o{fill:#402c15}.so{stroke:#402c15}.p{fill:#2e2448}.sp{stroke:#2e2448}.B{fill:#98c6ff}.sB{stroke:#98c6ff}.G{fill:#73e4ce}.sG{stroke:#73e4ce}.O{fill:#ffca80}.sO{stroke:#ffca80}.P{fill:#d2baff}.sP{stroke:#d2baff}.N{fill:#c5d3e1}.sN{stroke:#c5d3e1}}</style>
+<rect x="0" y="0" width="760" height="273" rx="0" class="bg"/>
+<text x="18" y="36" class="ink" font-size="19" font-weight="650" text-anchor="start">驻留权重</text>
+<text x="18" y="61" class="sub" font-size="16" font-weight="500" text-anchor="start">Actual Cache</text>
+<rect x="162" y="12" width="228" height="74" rx="7" class="b"/>
+<text x="276" y="43" class="B" font-size="20" font-weight="650" text-anchor="middle">T1 · 近期访问</text>
+<text x="276" y="70" class="B" font-size="17" font-weight="500" text-anchor="middle">首次放入缓存</text>
+<rect x="514" y="12" width="228" height="74" rx="7" class="g"/>
+<text x="628" y="43" class="G" font-size="20" font-weight="650" text-anchor="middle">T2 · 重复访问</text>
+<text x="628" y="70" class="G" font-size="17" font-weight="500" text-anchor="middle">再次访问后保留</text>
+<path d="M396 50 L501 50" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(508 50) rotate(0)"/>
+<text x="452" y="35" class="sub" font-size="16" font-weight="500" text-anchor="middle">再次命中</text>
+<path d="M276 92 L276 139" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(276 146) rotate(90)"/>
+<text x="290" y="122" class="sub" font-size="16" font-weight="500" text-anchor="start">淘汰权重</text>
+<path d="M628 92 L628 139" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(628 146) rotate(90)"/>
+<text x="642" y="122" class="sub" font-size="16" font-weight="500" text-anchor="start">淘汰权重</text>
+<text x="18" y="180" class="ink" font-size="19" font-weight="650" text-anchor="start">仅保留标识</text>
+<text x="18" y="206" class="sub" font-size="16" font-weight="500" text-anchor="start">Ghost Cache</text>
+<rect x="162" y="152" width="228" height="74" rx="7" class="n"/>
+<text x="276" y="183" class="N" font-size="20" font-weight="650" text-anchor="middle">B1 · 来自 T1</text>
+<text x="276" y="210" class="N" font-size="17" font-weight="500" text-anchor="middle">命中时调大 T1 目标</text>
+<rect x="514" y="152" width="228" height="74" rx="7" class="n"/>
+<text x="628" y="183" class="N" font-size="20" font-weight="650" text-anchor="middle">B2 · 来自 T2</text>
+<text x="628" y="210" class="N" font-size="17" font-weight="500" text-anchor="middle">命中时调大 T2 目标</text>
+<text x="380" y="257" class="sub" font-size="17" font-weight="500" text-anchor="middle">B1、B2 保存淘汰历史。命中后调整目标容量，权重仍需重新读取。</text>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="268" viewBox="0 0 760 268" role="img" aria-labelledby="title">
+<title id="title">相同的六次路由按 Expert 重新分组，每个 Expert 的权重可以服务两个 Token。</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif}.bg{fill:#ffffff}.sbg{stroke:#ffffff}.ink{fill:#162942}.sink{stroke:#162942}.sub{fill:#465c72}.ssub{stroke:#465c72}.rule{fill:#d2dce6}.srule{stroke:#d2dce6}.line{fill:#61758b}.sline{stroke:#61758b}.n{fill:#f1f5f9}.sn{stroke:#f1f5f9}.b{fill:#e6f0ff}.sb{stroke:#e6f0ff}.g{fill:#dcf6ef}.sg{stroke:#dcf6ef}.o{fill:#fff0d8}.so{stroke:#fff0d8}.p{fill:#f2eafe}.sp{stroke:#f2eafe}.B{fill:#144eb1}.sB{stroke:#144eb1}.G{fill:#006c5c}.sG{stroke:#006c5c}.O{fill:#924709}.sO{stroke:#924709}.P{fill:#6443ae}.sP{stroke:#6443ae}.N{fill:#344b63}.sN{stroke:#344b63}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.sbg{stroke:#0d1117}.ink{fill:#e6edf3}.sink{stroke:#e6edf3}.sub{fill:#adbfd1}.ssub{stroke:#adbfd1}.rule{fill:#354452}.srule{stroke:#354452}.line{fill:#9aafc3}.sline{stroke:#9aafc3}.n{fill:#192432}.sn{stroke:#192432}.b{fill:#122f52}.sb{stroke:#122f52}.g{fill:#0a3837}.sg{stroke:#0a3837}.o{fill:#402c15}.so{stroke:#402c15}.p{fill:#2e2448}.sp{stroke:#2e2448}.B{fill:#98c6ff}.sB{stroke:#98c6ff}.G{fill:#73e4ce}.sG{stroke:#73e4ce}.O{fill:#ffca80}.sO{stroke:#ffca80}.P{fill:#d2baff}.sP{stroke:#d2baff}.N{fill:#c5d3e1}.sN{stroke:#c5d3e1}}</style>
+<rect x="0" y="0" width="760" height="268" rx="0" class="bg"/>
+<text x="18" y="32" class="ink" font-size="20" font-weight="650" text-anchor="start">按 Token 查看路由</text>
+<text x="447" y="32" class="ink" font-size="20" font-weight="650" text-anchor="start">按 Expert 合并计算</text>
+<text x="18" y="85" class="ink" font-size="18" font-weight="600" text-anchor="start">Token 0</text>
+<rect x="110" y="57" width="94.5" height="44" rx="5" class="b"/>
+<text x="157.25" y="85" class="B" font-size="19" font-weight="600" text-anchor="middle">E1</text>
+<rect x="209.5" y="57" width="94.5" height="44" rx="5" class="g"/>
+<text x="256.75" y="85" class="G" font-size="19" font-weight="600" text-anchor="middle">E3</text>
+<rect x="447" y="57" width="82" height="44" rx="7" class="b"/>
+<text x="488" y="86" class="B" font-size="20" font-weight="650" text-anchor="middle">E1</text>
+<rect x="536" y="57" width="100" height="44" rx="5" class="n"/>
+<text x="586" y="85" class="N" font-size="17" font-weight="600" text-anchor="middle">Token 0</text>
+<rect x="642" y="57" width="100" height="44" rx="5" class="n"/>
+<text x="692" y="85" class="N" font-size="17" font-weight="600" text-anchor="middle">Token 1</text>
+<text x="18" y="142" class="ink" font-size="18" font-weight="600" text-anchor="start">Token 1</text>
+<rect x="110" y="114" width="94.5" height="44" rx="5" class="b"/>
+<text x="157.25" y="142" class="B" font-size="19" font-weight="600" text-anchor="middle">E1</text>
+<rect x="209.5" y="114" width="94.5" height="44" rx="5" class="p"/>
+<text x="256.75" y="142" class="P" font-size="19" font-weight="600" text-anchor="middle">E5</text>
+<rect x="447" y="114" width="82" height="44" rx="7" class="g"/>
+<text x="488" y="143" class="G" font-size="20" font-weight="650" text-anchor="middle">E3</text>
+<rect x="536" y="114" width="100" height="44" rx="5" class="n"/>
+<text x="586" y="142" class="N" font-size="17" font-weight="600" text-anchor="middle">Token 0</text>
+<rect x="642" y="114" width="100" height="44" rx="5" class="n"/>
+<text x="692" y="142" class="N" font-size="17" font-weight="600" text-anchor="middle">Token 2</text>
+<text x="18" y="199" class="ink" font-size="18" font-weight="600" text-anchor="start">Token 2</text>
+<rect x="110" y="171" width="94.5" height="44" rx="5" class="g"/>
+<text x="157.25" y="199" class="G" font-size="19" font-weight="600" text-anchor="middle">E3</text>
+<rect x="209.5" y="171" width="94.5" height="44" rx="5" class="p"/>
+<text x="256.75" y="199" class="P" font-size="19" font-weight="600" text-anchor="middle">E5</text>
+<rect x="447" y="171" width="82" height="44" rx="7" class="p"/>
+<text x="488" y="200" class="P" font-size="20" font-weight="650" text-anchor="middle">E5</text>
+<rect x="536" y="171" width="100" height="44" rx="5" class="n"/>
+<text x="586" y="199" class="N" font-size="17" font-weight="600" text-anchor="middle">Token 1</text>
+<rect x="642" y="171" width="100" height="44" rx="5" class="n"/>
+<text x="692" y="199" class="N" font-size="17" font-weight="600" text-anchor="middle">Token 2</text>
+<path d="M324 136 L421 136" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(428 136) rotate(0)"/>
+<text x="376" y="118" class="sub" font-size="17" font-weight="500" text-anchor="middle">重新分组</text>
+<text x="380" y="251" class="sub" font-size="17" font-weight="500" text-anchor="middle">例：E1 同时处理 Token 0 和 Token 1，共用一次权重读取。</text>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="216" viewBox="0 0 760 216" role="img" aria-labelledby="title">
+<title id="title">GDN 在一次 Kernel 中顺序完成六个算子，状态切片随 Token 更新。</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif}.bg{fill:#ffffff}.sbg{stroke:#ffffff}.ink{fill:#162942}.sink{stroke:#162942}.sub{fill:#465c72}.ssub{stroke:#465c72}.rule{fill:#d2dce6}.srule{stroke:#d2dce6}.line{fill:#61758b}.sline{stroke:#61758b}.n{fill:#f1f5f9}.sn{stroke:#f1f5f9}.b{fill:#e6f0ff}.sb{stroke:#e6f0ff}.g{fill:#dcf6ef}.sg{stroke:#dcf6ef}.o{fill:#fff0d8}.so{stroke:#fff0d8}.p{fill:#f2eafe}.sp{stroke:#f2eafe}.B{fill:#144eb1}.sB{stroke:#144eb1}.G{fill:#006c5c}.sG{stroke:#006c5c}.O{fill:#924709}.sO{stroke:#924709}.P{fill:#6443ae}.sP{stroke:#6443ae}.N{fill:#344b63}.sN{stroke:#344b63}@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.sbg{stroke:#0d1117}.ink{fill:#e6edf3}.sink{stroke:#e6edf3}.sub{fill:#adbfd1}.ssub{stroke:#adbfd1}.rule{fill:#354452}.srule{stroke:#354452}.line{fill:#9aafc3}.sline{stroke:#9aafc3}.n{fill:#192432}.sn{stroke:#192432}.b{fill:#122f52}.sb{stroke:#122f52}.g{fill:#0a3837}.sg{stroke:#0a3837}.o{fill:#402c15}.so{stroke:#402c15}.p{fill:#2e2448}.sp{stroke:#2e2448}.B{fill:#98c6ff}.sB{stroke:#98c6ff}.G{fill:#73e4ce}.sG{stroke:#73e4ce}.O{fill:#ffca80}.sO{stroke:#ffca80}.P{fill:#d2baff}.sP{stroke:#d2baff}.N{fill:#c5d3e1}.sN{stroke:#c5d3e1}}</style>
+<rect x="0" y="0" width="760" height="216" rx="0" class="bg"/>
+<text x="18" y="33" class="ink" font-size="20" font-weight="650" text-anchor="start">Gated DeltaNet</text>
+<text x="742" y="32" class="sub" font-size="17" font-weight="500" text-anchor="end">同一次 Kernel 执行内，从左到右</text>
+<rect x="18" y="52" width="218" height="116" rx="7" class="b"/>
+<text x="32" y="83" class="B" font-size="20" font-weight="650" text-anchor="start">输入处理</text>
+<text x="32" y="118" class="ink" font-size="18" font-weight="500" text-anchor="start">1.  QKV 投影</text>
+<text x="32" y="148" class="ink" font-size="18" font-weight="500" text-anchor="start">2.  卷积</text>
+<path d="M240 110 L260 110" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(267 110) rotate(0)"/>
+<rect x="271" y="52" width="218" height="116" rx="7" class="g"/>
+<text x="285" y="83" class="G" font-size="20" font-weight="650" text-anchor="start">更新循环状态</text>
+<text x="285" y="118" class="ink" font-size="18" font-weight="500" text-anchor="start">3.  Q/K 归一化</text>
+<text x="285" y="148" class="ink" font-size="18" font-weight="500" text-anchor="start">4.  Gated Delta 更新</text>
+<path d="M493 110 L513 110" fill="none" class="sline" stroke-width="2"/>
+<path d="M0 0L-10 -5V5Z" class="line" transform="translate(520 110) rotate(0)"/>
+<rect x="524" y="52" width="218" height="116" rx="7" class="b"/>
+<text x="538" y="83" class="B" font-size="20" font-weight="650" text-anchor="start">输出处理</text>
+<text x="538" y="118" class="ink" font-size="18" font-weight="500" text-anchor="start">5.  门控归一化</text>
+<text x="538" y="148" class="ink" font-size="18" font-weight="500" text-anchor="start">6.  输出投影</text>
+<text x="380" y="200" class="sub" font-size="17" font-weight="500" text-anchor="middle">每个 Worker 持续更新自己负责的状态切片，供下一个 Token 使用。</text>
+</svg>
