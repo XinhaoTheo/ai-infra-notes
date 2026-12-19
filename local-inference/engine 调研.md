@@ -2,10 +2,10 @@
 
 这份笔记关注四个项目在 Apple Silicon 上如何管理内存、从 SSD 预取数据、优化 Metal Kernel 和调度推理任务。
 
-- [Splash](https://github.com/incoai/splash/tree/main)
-- [Lithos-Metal](https://github.com/lithos-ai/lithos-metal)
-- [Uzu](https://github.com/trymirai/uzu)
-- [Sushi](https://github.com/beamivalice/sushi)
+- Splash
+- Lithos-Metal
+- Uzu
+- Sushi
 
 ## Sushi
 
@@ -308,12 +308,12 @@ Splash 根据本次 Expert Load 的输入行数调整策略。
 
 |文件|功能|
 |---|---|
-|[moe_gguf.metal](https://github.com/incoai/splash/blob/main/runtime/metal/kernels/shared/moe_gguf.metal)|GGUF MoE Expert 计算|
-|[moe_int8.metal](https://github.com/incoai/splash/blob/main/runtime/metal/kernels/shared/moe_int8.metal)|INT8 MoE 计算|
-|[gguf_repack.metal](https://github.com/incoai/splash/blob/main/runtime/metal/kernels/shared/gguf_repack.metal)|Weight Repack|
-|[moe_expert_chunk.h](https://github.com/incoai/splash/blob/main/runtime/metal/kernels/common/moe_expert_chunk.h)|Expert Chunk 寻址|
-|[moe_gguf_expert_tile.h](https://github.com/incoai/splash/blob/main/runtime/metal/kernels/common/moe_gguf_expert_tile.h)|Quantized Expert Tile 计算|
-|[MoE.cpp](https://github.com/incoai/splash/blob/main/runtime/ops/MoE.cpp)|Kernel Dispatch|
+|`moe_gguf.metal`|GGUF MoE Expert 计算|
+|`moe_int8.metal`|INT8 MoE 计算|
+|`gguf_repack.metal`|Weight Repack|
+|`moe_expert_chunk.h`|Expert Chunk 寻址|
+|`moe_gguf_expert_tile.h`|Quantized Expert Tile 计算|
+|`MoE.cpp`|Kernel Dispatch|
 
 #### 核心 Kernel 设计亮点
 
@@ -422,7 +422,7 @@ Worker 2: QKV Tile 2 → Attention Part 2 → Output Tile 2
 
 Compiler 负责规划任务分配、Worker 数量及同步策略。
 
-源码：[static_fusion.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/compiler/static_fusion.py#L929)
+源码：`static_fusion.py`
 
 #### Gated DeltaNet Megakernel（算子融合与状态复用）
 
@@ -447,7 +447,7 @@ Worker 2: State Slice 2 → Token 0 → Token 1 → Token 2
 
 **核心优化是 Operator Fusion + State Reuse，减少对 Unified Memory 的重复访问。**
 
-源码：[gdn_fusion.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/compiler/gdn_fusion.py) · [gdn_mixer.metal](https://github.com/lithos-ai/lithos-metal/blob/main/kernels/common/gdn_mixer.metal)
+源码：`gdn_fusion.py` · `gdn_mixer.metal`
 
 #### MoE Kernel Optimization（Expert 权重复用）
 
@@ -471,7 +471,7 @@ Expert 5 → Token 1, Token 2
 
 这样读取一块 Expert 1 的权重时，就可以同时为 Token 0 和 Token 1 进行计算。该优化尤其适用于同时处理多个 Token 的 Prefill 阶段。
 
-源码：[moe_fusion.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/compiler/moe_fusion.py#L129-L145) · [moe_group.metal](https://github.com/lithos-ai/lithos-metal/blob/main/kernels/common/moe_group.metal)
+源码：`moe_fusion.py` · `moe_group.metal`
 
 ### 3. Scheduling
 
@@ -504,7 +504,7 @@ sequenceDiagram
 
 **核心优化是 Command Reuse，减少 CPU Dispatch Overhead，类似于 CUDA Graph 的思路。**
 
-源码：[metal_core.mm · ICB Encoding](https://github.com/lithos-ai/lithos-metal/blob/main/runtime/src/metal_core.mm#L224-L250) · [metal_core.mm · ICB Replay](https://github.com/lithos-ai/lithos-metal/blob/main/runtime/src/metal_core.mm#L327-L373)
+源码：`metal_core.mm · ICB Encoding` · `metal_core.mm · ICB Replay`
 
 #### GPU-resident Generation Control（GPU 端生成控制）
 
@@ -536,7 +536,7 @@ CPU 仍然负责提交命令和获取生成结果，但可以减少逐 Token 的
 
 **核心优化是将部分生成控制逻辑下沉到 GPU，减少 CPU-GPU Synchronization。**
 
-源码：[step_state.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/core/step_state.py) · [spec_ops.metal](https://github.com/lithos-ai/lithos-metal/blob/main/kernels/common/spec_ops.metal#L148-L196)
+源码：`step_state.py` · `spec_ops.metal`
 
 ---
 
@@ -574,7 +574,7 @@ monolith/backends/metal/
 
 Sushi 和 Splash 同样具备硬件感知能力。Lithos 值得关注的地方在于，它将硬件识别、自动调优、配置存储和 Compiler 结合起来，使优化结果能够被持久化和复用。
 
-源码：[Hardware Backend](https://github.com/lithos-ai/lithos-metal/tree/main/monolith/backends/metal) · [registry.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/backends/metal/registry.py)
+源码：Hardware Backend · `registry.py`
 
 #### Kernel Choices（算子级自动调优）
 
@@ -615,7 +615,7 @@ measured_choices=True
 
 **核心思想是将一次性的调优成本转化为可重复使用的性能优化配置。**
 
-源码：[autotune.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/compiler/autotune.py) · [kernel-choices.json](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/backends/metal/m5_max_40c/kernel-choices.json) · [serve.py](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/serve.py#L128-L134)
+源码：`autotune.py` · `kernel-choices.json` · `serve.py`
 
 #### Recipes（计算模块级优化配置）
 
@@ -649,7 +649,7 @@ Recipe 可以控制以下参数：
 
 随着 Context Length 增长，Attention 的计算量和访存需求发生变化，因此最优的任务划分和并行策略也可能发生变化。
 
-源码：[recipes/](https://github.com/lithos-ai/lithos-metal/tree/main/monolith/backends/metal/m5_max_40c/recipes) · [4K · attention-ee10038aa6.json](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/backends/metal/m5_max_40c/recipes/attention-optimization/attention-ee10038aa6.json) · [32K · attention-198c66a1ca.json](https://github.com/lithos-ai/lithos-metal/blob/main/monolith/backends/metal/m5_max_40c/recipes/attention-optimization/attention-198c66a1ca.json)
+源码：`recipes/` · `4K · attention-ee10038aa6.json` · `32K · attention-198c66a1ca.json`
 
 #### Kernel Choices 与 Recipes 的区别
 
@@ -664,7 +664,7 @@ Recipe 可以控制以下参数：
 
 ### 1. Quantization
 
-Uzu 有自己配套的模型转换和量化工具 [Lalamo](https://github.com/trymirai/lalamo)，目前在 MoE Expert 上主要支持三种量化格式。
+Uzu 有自己配套的模型转换和量化工具 Lalamo，目前在 MoE Expert 上主要支持三种量化格式。
 
 |量化格式|实现方式|特点|
 |---|---|---|
@@ -672,7 +672,7 @@ Uzu 有自己配套的模型转换和量化工具 [Lalamo](https://github.com/tr
 |MiraiS|Trellis Quantization + Kronecker Transform|支持不同 Expert 使用不同编码码率|
 |NVFP4|4-bit Floating Point|每 16 个权重共享一个 Scale|
 
-源码：[moe.rs](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L175-L271) · [官方量化技术文章](https://trymirai.com/blog/quantization)
+源码：`moe.rs` · 官方量化技术文章
 
 #### MiraiM（Fixed Bit-width Quantization）
 
@@ -720,7 +720,7 @@ Expert Weights Buffer
 address = base_address + expert_id * expert_size;
 ```
 
-源码：[moe.rs · MiraiM Weight Loading](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L183-L194)
+源码：`moe.rs · MiraiM Weight Loading`
 
 #### MiraiS（Mixed Bit-width Experts）
 
@@ -772,7 +772,7 @@ decode(address, metadata.transition_bits);
 
 注意，`transition_bits` 是 Trellis 的编码参数，不能直接等同于普通 INT 量化中的每个权重所占的 bit 数。
 
-源码：[load_trellis_projection()](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L211-L271)
+源码：`load_trellis_projection()`
 
 ### 2. Memory Management
 
@@ -813,7 +813,7 @@ New Read:    [D]
 
 由于 B 和 C 已经提交读取，只需要额外读取 D。
 
-源码：[file.rs](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/utils/file.rs#L34-L159) · [embedding_table_disk.rs](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/encodable_block/embedding_table_disk.rs#L99-L164)
+源码：`file.rs` · `embedding_table_disk.rs`
 
 #### 与 Sushi 和 Splash 的区别
 
@@ -903,7 +903,7 @@ Additional Read:[D]
 
 **核心思想是通过预测未来的数据需求，将 SSD 读取提前到 GPU 计算期间执行，从而隐藏 I/O Latency。**
 
-源码：[stream.rs#L737-L806](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/engine/language_model/stream/stream.rs#L737-L806)
+源码：`stream.rs#L737-L806`
 
 ### 6. Metal Kernel 设计
 
@@ -927,7 +927,7 @@ else:
 
 这里的 `batch_dim` 表示当前处理的 Token 行数。
 
-源码：[moe/mod.rs](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/backends/metal/kernel/moe/mod.rs#L114-L175)
+源码：`moe/mod.rs`
 
 #### MoeMega（Persistent Kernel）
 
@@ -953,7 +953,7 @@ flowchart TD
 
 这里的 Prefetch 发生在 Unified Memory 和 System Cache 之间，与之前的 SSD Prefetch 属于不同层次的优化。
 
-源码：[moe_mega.metal](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/backends/metal/kernel/moe/moe_mega.metal#L1421-L1622) · [read_ahead()](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/backends/metal/kernel/moe/moe_mega.metal#L884-L942)
+源码：`moe_mega.metal` · `read_ahead()`
 
 #### MoeStaged（Dynamic Work Stealing）
 
@@ -978,4 +978,4 @@ GPU Worker 通过共享任务队列动态领取计算任务，完成当前任务
 
 **这种 Dynamic Work Stealing 属于 Kernel 内部的任务调度，主要解决 MoE Expert 之间的计算负载不均衡问题。**
 
-源码：[staged.rs](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/backends/metal/kernel/moe/staged.rs#L219-L343) · [moe_staged.metal](https://github.com/trymirai/uzu/blob/main/crates/uzu-engine/src/backends/metal/kernel/moe/moe_staged.metal#L484-L556)
+源码：`staged.rs` · `moe_staged.metal`
