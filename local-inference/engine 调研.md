@@ -2,10 +2,10 @@
 
 这份笔记关注四个项目在 Apple Silicon 上如何管理内存、从 SSD 预取数据、优化 Metal Kernel 和调度推理任务。
 
-- Splash
-- Lithos-Metal
-- Uzu
-- Sushi
+- [Splash](https://github.com/incoai/splash/tree/main)
+- [Lithos-Metal](https://github.com/lithos-ai/lithos-metal)
+- [Uzu](https://github.com/trymirai/uzu)
+- [Sushi](https://github.com/beamivalice/sushi)
 
 ## Sushi
 
@@ -106,6 +106,11 @@ Kernel Dispatch Policy 根据输入行数选择执行路径。源码中的一个
 
 ![输入行数不超过 DECODE_ROWS_MAX 时走 GEMV（Decode），超过时走 GEMM（Prefill）。](pics/sushi-kernel-dispatch.svg)
 
+| 输入行数 | 常用 Kernel | 典型场景 |
+|---|---|---|
+| 少 | GEMV（矩阵乘向量） | Decode |
+| 多 | GEMM（矩阵乘矩阵） | Prefill |
+
 具体阈值还会根据硬件、量化方式、Expert 数量和 Verify Batch 等因素变化。
 
 ### 3. Scheduling
@@ -200,6 +205,14 @@ Sushi 使用 Per-layer LRU。Splash 的多个 Layer 会争用同一批 Slot，�
 
 ![ARC 的四个列表。新 Expert 进入 T1，T1 再次命中提升到 T2，T2 命中刷新为 MRU。B1、B2 只记录被淘汰的 Expert，命中 B1 增大 T1 的目标容量，命中 B2 增大 T2 的目标容量。](pics/splash-arc.svg)
 
+|情况|操作|
+|---|---|
+|新 Expert|放入 T1|
+|T1 Hit|提升到 T2|
+|T2 Hit|更新最近访问状态|
+|B1 Hit|增大 T1 的目标容量|
+|B2 Hit|增大 T2 的目标容量|
+
 #### Prefill 阶段的特殊处理
 
 如果 Prefill 阶段把所有低频 Expert 都放入缓存的高优先级位置，就很容易把 Decode 阶段有价值的数据全部淘汰。因此 Splash 定义了一个 Long Chunk 判定条件。
@@ -280,6 +293,11 @@ M_{\text{Prefill}\cup\text{Decode}} \leq 0.9 M_{\text{Recommended Working Set}}
 $$
 
 ![合并后放得下，Prefill 和 Decode 的 Program 同时驻留，共享权重和状态，各自保留 Scratch。放不下则分两阶段，Prefill 结束后释放 Buffer，保留 KV Cache 等状态，再加载 Decode 的权重布局。](pics/lithos-prefill-decode-phases.svg)
+
+| 合并后是否在预算内 | 权重和工作区 | 跨阶段保留的状态 |
+|---|---|---|
+| 是，两个 Program 同时驻留 | 复用可共享的权重，分别保留 Prefill 和 Decode 的 Scratch | 共享状态，包括 KV Cache |
+| 否，分阶段加载 | Prefill 结束后释放该阶段的 Buffer，再加载 Decode 的权重布局并分配 Scratch | 保留 KV Cache 等推理状态 |
 
 #### MoE 如何寻址 Expert 权重？
 
@@ -533,6 +551,11 @@ INT4:
 
 ![Expert 0–3 各占 8 MiB 连续存放，起始偏移依次为 0、8、16、24 MiB。](pics/uzu-miraim-fixed-buffer.svg)
 
+| Expert ID | 0 | 1 | 2 | 3 |
+|---|---:|---:|---:|---:|
+| 权重大小 | 8 MiB | 8 MiB | 8 MiB | 8 MiB |
+| 起始偏移 | 0 MiB | 8 MiB | 16 MiB | 24 MiB |
+
 因此可以直接通过 Expert ID 计算权重地址。
 
 ```cpp
@@ -686,6 +709,13 @@ Uzu 针对不同的计算规模实现了两套 MoE Kernel，通过 Runtime 动�
 根据硬件能力和当前处理的 Token 数量选择 Kernel。
 
 ![支持 Dynamic Caching 且 batch_dim ≤ 32 时选 MoeMega，否则选 MoeStaged。](pics/uzu-kernel-select.svg)
+
+```python
+if supports_dynamic_caching and batch_dim <= 32:
+    MoeMega()
+else:
+    MoeStaged()
+```
 
 这里的 `batch_dim` 表示当前处理的 Token 行数。
 
