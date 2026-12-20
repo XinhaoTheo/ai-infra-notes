@@ -13,9 +13,9 @@
 
 #### 权重存储与内存预算
 
-![Sushi 按层缓存路由专家。示例中，Layer 1 的 E2 从 SSD 读入统一内存。](figures/sushi-memory.svg)
+![Sushi 的统一内存自上而下分为常驻权重、KV Cache、计算工作区和 Expert Cache。Expert Cache 按层划分槽位，路由专家从 SSD 读入。](pics/sushi-memory-layout.svg)
 
-图中 `E2` 表示 Layer 1 的 Expert 2。绿色箭头表示将它从 SSD 读入该层的一个缓存槽位。
+图中 `E2` 表示 Layer 1 的 Expert 2，虚线 `free` 是空闲槽位。绿色箭头表示按需加载或预取时，Expert 从 SSD 读入对应层的缓存槽位。
 
 Memory Budget Planner 先从总预算中扣除常驻权重、KV Cache、计算工作区和其他开销，得到可用于缓存 Expert 的内存。
 
@@ -27,11 +27,7 @@ $$
 
 Sushi 支持混合位宽的 Expert（Mixed Bit-width Experts）。同一层内，不同位宽的 Expert 可以分别使用独立的缓存池。例如，Layer 0 可以按以下方式组织。
 
-```text
-Layer 0
-├── 2-bit Expert Pool   [slot_0, slot_1, slot_2]
-└── 3-bit Expert Pool   [slot_0, slot_1, ...]
-```
+![Layer 0 内部按位宽分成 2-bit 和 3-bit 两个 Expert Pool，各自管理槽位。](pics/sushi-mixed-bit-pools.svg)
 
 #### Cache Eviction
 
@@ -63,7 +59,7 @@ DeepSeek 路径的基础 Lookahead Distance 为 3 层。单行 Decode 时，系�
 
 GPU 可能仍在使用某个 Cache Slot，后台线程不能直接覆盖其中的数据。Sushi 使用独立的 Background Prefetch Worker，把预取拆成两个阶段。
 
-![Sushi 两阶段预取。后台线程先读入暂存区，等路由确认且目标槽位可写时才填入缓存。](figures/sushi-prefetch.svg)
+![Sushi 两阶段预取。后台线程先把预测的 Expert 读入 parked Buffer，实际路由出来后，选中且槽位可写时才写入缓存，其他情况分别等待、丢弃或按需读取。](pics/sushi-two-stage-prefetch.svg)
 
 预取结果可以先暂存在 `parked` Buffer 中。实际路由结果出来后，按以下情况处理。
 
@@ -108,10 +104,7 @@ Sushi 利用 Apple Silicon 的统一内存。Zero-copy 指的是在满足条件�
 
 Kernel Dispatch Policy 根据输入行数选择执行路径。源码中的一个基础阈值为 `pub const DECODE_ROWS_MAX: usize = 16;`。
 
-| 输入行数 | 常用 Kernel | 典型场景 |
-|---|---|---|
-| 少 | GEMV（矩阵乘向量） | Decode |
-| 多 | GEMM（矩阵乘矩阵） | Prefill |
+![输入行数不超过 DECODE_ROWS_MAX 时走 GEMV（Decode），超过时走 GEMM（Prefill）。](pics/sushi-kernel-dispatch.svg)
 
 具体阈值还会根据硬件、量化方式、Expert 数量和 Verify Batch 等因素变化。
 
@@ -139,7 +132,7 @@ Splash 使用 C++、Objective-C++ 和 Metal 开发，主要功能包括以下几
 
 #### 内存预算的组成
 
-![Splash 的内存预算分为五类基础开销和 Expert Store，后者还要扣除预取、暂存和索引开销。](figures/splash-budget.svg)
+![Splash 的总预算分为固定权重、Runtime Arenas、KV Cache、Cached States、PLE Table 和 Expert Store。Expert Store 再扣除暂存、预测、元数据和槽位表等固定开销，余下的换算成各 Layout 的槽位数。](pics/splash-memory-budget.svg)
 
 #### Expert Store 如何跨层共享缓存？
 
@@ -148,7 +141,7 @@ Sushi 在每层内按位宽划分 Expert Pool。Splash 则让 Expert Layout 相�
 
 跨层共享允许高频访问的 Layer 自然占用更多缓存空间。不过，也会引入不同 Layer 之间的缓存竞争。
 
-![相同布局的层共享槽位。示例中 L1 的 E3 位于共享池 A 的第 1 号槽，池 B 单独分配。](figures/splash-pools.svg)
+![Layer 0–2 的 Layout 相同，共享 Expert Pool A；Layer 3–4 共享 Pool B。槽位不绑定来源层。](pics/splash-shared-expert-pool.svg)
 
 - 同一个 Layout 下的 Expert 可以跨层共享 Slot。图中的 `L1` 和 `E3` 分别表示 Layer 1 和 Expert 3。
 - 不同 Layout 有独立的缓存空间。
@@ -205,15 +198,7 @@ Sushi 使用 Per-layer LRU。Splash 的多个 Layer 会争用同一批 Slot，�
 
 #### ARC 的四个列表
 
-![ARC 中 T1 再次命中时进入 T2。淘汰后，B1 或 B2 只记录专家标识。](figures/splash-arc.svg)
-
-|情况|操作|
-|---|---|
-|新 Expert|放入 T1|
-|T1 Hit|提升到 T2|
-|T2 Hit|更新最近访问状态|
-|B1 Hit|增大 T1 的目标容量|
-|B2 Hit|增大 T2 的目标容量|
+![ARC 的四个列表。新 Expert 进入 T1，T1 再次命中提升到 T2，T2 命中刷新为 MRU。B1、B2 只记录被淘汰的 Expert，命中 B1 增大 T1 的目标容量，命中 B2 增大 T2 的目标容量。](pics/splash-arc.svg)
 
 #### Prefill 阶段的特殊处理
 
@@ -294,10 +279,7 @@ $$
 M_{\text{Prefill}\cup\text{Decode}} \leq 0.9 M_{\text{Recommended Working Set}}
 $$
 
-| 合并后是否在预算内 | 权重和工作区 | 跨阶段保留的状态 |
-|---|---|---|
-| 是，两个 Program 同时驻留 | 复用可共享的权重，分别保留 Prefill 和 Decode 的 Scratch | 共享状态，包括 KV Cache |
-| 否，分阶段加载 | Prefill 结束后释放该阶段的 Buffer，再加载 Decode 的权重布局并分配 Scratch | 保留 KV Cache 等推理状态 |
+![合并后放得下，Prefill 和 Decode 的 Program 同时驻留，共享权重和状态，各自保留 Scratch。放不下则分两阶段，Prefill 结束后释放 Buffer，保留 KV Cache 等状态，再加载 Decode 的权重布局。](pics/lithos-prefill-decode-phases.svg)
 
 #### MoE 如何寻址 Expert 权重？
 
@@ -311,7 +293,7 @@ weight_ptr = base_ptr + expert_id * expert_size;
 
 它实现了一个两级 Prefix Cache。
 
-![Prompt 命中内存或磁盘缓存后恢复前缀状态，只计算剩余 Token。未命中时对完整 Prompt 做 Prefill。](figures/lithos-prefix.svg)
+![Prompt 先做前缀匹配。命中内存缓存直接恢复状态，命中 SSD 缓存先加载 Checkpoint 再恢复，之后只对剩余 Token 做 Prefill。](pics/lithos-prefix-cache.svg)
 
 它缓存的内容包括：
 - Attention KV Cache
@@ -337,13 +319,7 @@ y = silu(x @ W_gate) * (x @ W_up)
 - **Sushi / Splash**：通过预定义的条件判断，选择 Fused Gate-Up Kernel 或多个独立 Kernel。
 - **Lithos**：通过计算图表示算子及其依赖关系，由 Compiler Pass 根据预定义的 Fusion Rules 对符合条件的计算区域进行融合和优化。
 
-```text
-Sushi / Splash:
-Predefined Kernels → Dispatch Rules → Execution
-
-Lithos:
-Graph IR → Optimization Passes → CodeGen → Execution
-```
+![Sushi / Splash：Predefined Kernels → Dispatch Rules → Execution。Lithos：Graph IR → Optimization Passes → CodeGen → Execution。](pics/lithos-rule-vs-compiler.svg)
 
 核心区别在于**优化决策的抽象层次**。前者主要在 Kernel 和 Runtime 层面组织优化，后者进一步将优化提升到计算图和编译器层面。
 
@@ -353,11 +329,7 @@ Lithos 将大型算子拆分成多个小任务（Task），让固定数量的 GP
 
 例如，将矩阵乘法拆分为多个 Tile，由不同 Worker 连续执行。
 
-```text
-Worker 0: QKV Tile 0 → Attention Part 0 → Output Tile 0
-Worker 1: QKV Tile 1 → Attention Part 1 → Output Tile 1
-Worker 2: QKV Tile 2 → Attention Part 2 → Output Tile 2
-```
+![三个 Worker 在一次 Kernel 内各自依次执行 QKV Tile、Attention Part 和 Output Tile，阶段之间用 Barrier 同步。](pics/lithos-persistent-worker.svg)
 
 Compiler 负责规划任务分配、Worker 数量及同步策略。
 
@@ -367,15 +339,11 @@ Compiler 负责规划任务分配、Worker 数量及同步策略。
 
 针对 Qwen Hybrid Architecture 中的 Gated DeltaNet（GDN）层，Lithos 将多个连续算子融合到一个大型 Kernel 中，减少中间 Tensor 的内存读写和 Kernel Launch 开销。
 
-![GDN 在一次 Kernel 中顺序完成六个算子，状态切片随 Token 更新。](figures/lithos-gdn.svg)
+![GDN 从 QKV Projection 到 Output Projection 的六个算子融合进一个 Megakernel，Gated Delta Update 逐 Token 读写 Recurrent State，中间 Tensor 不往返统一内存。](pics/lithos-gdn-megakernel.svg)
 
 此外，GDN 需要持续维护一个 Recurrent State（循环状态矩阵）。Lithos 将其切分给不同 Worker，使每个 Worker 在处理多个 Token 时持续更新自己负责的部分。
 
-```text
-Worker 0: State Slice 0 → Token 0 → Token 1 → Token 2
-Worker 1: State Slice 1 → Token 0 → Token 1 → Token 2
-Worker 2: State Slice 2 → Token 0 → Token 1 → Token 2
-```
+![Recurrent State 切成多个 Slice，每个 Worker 持有一个 Slice，依次处理 Token 0、1、2 并持续更新。](pics/lithos-gdn-state-slices.svg)
 
 **核心优化是 Operator Fusion + State Reuse，减少对 Unified Memory 的重复访问。**
 
@@ -387,7 +355,7 @@ Lithos 采用 Grouped Expert Execution，将路由到相同 Expert 的多个 Tok
 
 例如，下面 3 个 Token 各选 2 个 Expert。左右两侧是同一批路由结果，颜色和编号标识同一个 Expert。
 
-![相同的六次路由按 Expert 重新分组，每个 Expert 的权重可以服务两个 Token。](figures/lithos-routing.svg)
+![左侧是按 Token 的路由结果，右侧按 Expert 重新分组：Expert 1 服务 Token 0 和 1，Expert 3 服务 Token 0 和 2，Expert 5 服务 Token 1 和 2。](pics/lithos-moe-grouping.svg)
 
 这样读取一块 Expert 1 的权重时，就可以同时为 Token 0 和 Token 1 进行计算。该优化尤其适用于同时处理多个 Token 的 Prefill 阶段。
 
@@ -401,7 +369,7 @@ Lithos 利用 Metal 的 **Indirect Command Buffer（ICB）**，提前将 Decode 
 
 例如，每个 Token 都需要执行相同的计算流程。
 
-![生成三个 Token 时，常规方式需要编码三次，ICB 在初始化时编码一次，随后每步回放。](figures/lithos-icb.svg)
+![常规方式每个 Token 都由 CPU 重新编码 GPU 指令；ICB 只在初始化时编码一次，之后每个 Token 更新 StepState 并回放。](pics/lithos-icb-replay.svg)
 
 由于 Decode 阶段每个 Token 的计算流程基本一致，变化的主要是输入 Token、当前位置和 KV Cache 等运行状态，因此可以复用相同的 GPU 指令序列。
 
@@ -417,25 +385,11 @@ Lithos 将 Decode 过程中需要维护的控制状态保存在 GPU Buffer（Ste
 
 例如，传统的 Decoding Loop 需要 CPU 参与判断生成是否结束。
 
-```text
-传统方式：
-GPU Forward → CPU 判断 EOS → CPU 更新状态 → GPU Forward
-
-Lithos 方式：
-GPU Forward → GPU 判断 EOS → GPU 更新状态 → 下一轮计算
-```
+![传统方式每轮都要回到 CPU 判断 EOS 和更新状态；Lithos 由 GPU 判断 EOS 并更新状态，直接进入下一轮计算。](pics/lithos-gpu-resident-control.svg)
 
 GPU 维护的部分状态包括：
 
-```text
-StepState
-├── position     当前 Token 位置
-├── step         当前生成步数
-├── accepted     接受的 Draft Token 数量
-├── verify_len   待验证的 Draft Token 数量
-├── ring_head    输出 Token 环形缓冲区指针
-└── done         是否结束生成
-```
+![StepState 包含 position、step、accepted、verify_len、ring_head 和 done 六个字段。](pics/lithos-stepstate.svg)
 
 CPU 仍然负责提交命令和获取生成结果，但可以减少逐 Token 的同步与控制决策。
 
@@ -460,22 +414,7 @@ Lithos 使用 DSpark 进行推测解码。
 
 Lithos 根据 Apple GPU 的芯片型号、GPU 核心数和 GPU Family，选择对应的硬件优化配置。即使是同一型号的芯片，不同核心数的版本也可以拥有独立的优化策略。
 
-```text
-monolith/backends/metal/
-├── m3_pro/
-├── m3_max_30c/
-├── m4_pro/
-├── m4_max/
-├── m5_pro/
-├── m5_max_32c/
-└── m5_max_40c/
-    ├── config.json          # 硬件配置
-    ├── kernel-choices.json  # 算子调优结果
-    ├── attention.py
-    ├── mlp.py
-    ├── scheduling.py
-    └── recipes/             # 高层优化方案
-```
+![monolith/backends/metal/ 下按芯片型号和核心数分目录，m5_max_40c 内含 config.json、kernel-choices.json、attention.py、mlp.py、scheduling.py 和 recipes/。](pics/lithos-hw-backend-tree.svg)
 
 Sushi 和 Splash 同样具备硬件感知能力。Lithos 值得关注的地方在于，它将硬件识别、自动调优、配置存储和 Compiler 结合起来，使优化结果能够被持久化和复用。
 
@@ -490,7 +429,7 @@ Lithos 提供两套机制：
 - **Autotuner** 在目标设备上实际运行多个候选 Kernel，测量执行时间，选择性能更好的配置。
 - **KernelChoices** 读取之前已经测量好的配置，供 Compiler 选择 Kernel 时使用。
 
-![Lithos 在目标设备上实测候选 Kernel，将耗时最低的配置保存，编译时再读取。](figures/lithos-autotune.svg)
+![Autotuner 在目标设备上实测候选 Kernel，把最快的配置写入 kernel-choices.json；日常 Serving 以 autotune=False、measured_choices=True 直接复用。](pics/lithos-autotune.svg)
 
 例如，Lithos 在 40 核 M5 Max 上保存了以下实际 GEMV 调优结果。
 
@@ -516,12 +455,7 @@ measured_choices=True
 
 Lithos 进一步将多个算子的执行策略组织成 Recipe，用于描述整个计算模块应该如何执行。
 
-```text
-recipes/
-├── attention-optimization/
-├── mlp-optimization/
-└── dspark/
-```
+![recipes/ 下有 attention-optimization、mlp-optimization 和 dspark 三个目录。](pics/lithos-recipes-tree.svg)
 
 Recipe 可以控制以下参数：
 
@@ -575,12 +509,7 @@ MiraiM 使用 Hadamard Transform 将权重中的极端值（Outliers）的影响
 
 其权重由三个部分组成。
 
-```text
-Quantized Expert
-├── Weights       4-bit 量化权重
-├── Scales        BF16 缩放系数
-└── Zero Points   4-bit 零点
-```
+![MiraiM 的 Quantized Expert 由 4-bit 量化权重、BF16 Scales 和 4-bit Zero Points 组成。](pics/uzu-miraim-components.svg)
 
 每 64 个权重共享一组 Scale 和 Zero Point，反量化过程可以简化为：
 
@@ -602,10 +531,7 @@ INT4:
 
 由于所有 Expert 使用相同的量化位宽和矩阵形状，可以按照固定大小连续存储。
 
-| Expert ID | 0 | 1 | 2 | 3 |
-|---|---:|---:|---:|---:|
-| 权重大小 | 8 MiB | 8 MiB | 8 MiB | 8 MiB |
-| 起始偏移 | 0 MiB | 8 MiB | 16 MiB | 24 MiB |
+![Expert 0–3 各占 8 MiB 连续存放，起始偏移依次为 0、8、16、24 MiB。](pics/uzu-miraim-fixed-buffer.svg)
 
 因此可以直接通过 Expert ID 计算权重地址。
 
@@ -633,7 +559,7 @@ struct ExpertMetadata {
 
 例如，假设三个 Expert 压缩后的权重大小分别为 4、6、8 MiB。
 
-![三个 Expert 的权重分别占 4、6、8 MiB，起始偏移分别为 0、4、10 MiB，总长 18 MiB。](figures/uzu-offsets.svg)
+![三个 Expert 压缩后分别占 4、6、8 MiB，起始偏移为 0、4、10 MiB，总长 18 MiB，各自带有 transition_bits t0、t1、t2。](pics/uzu-miraiss-buffer.svg)
 
 对应的 Metadata 为：
 
@@ -669,7 +595,7 @@ Uzu 在支持 Sparse Buffer 的设备上，可以先保留较大的虚拟地址�
 
 Uzu 实现了基于 SSD 的 **N-gram Embedding Offloading**。由于 Embedding Table 可能非常大，而每次推理仅需要访问其中少量数据，因此可以将完整的 Embedding Table 存放在 SSD 上，按需读取对应的数据。
 
-![根据 Token 历史计算 N-gram 行号，从 SSD 仅读取命中的行到统一内存供 GPU 使用。](figures/uzu-lookup.svg)
+![根据 Token 历史计算 N-gram 行号，只从 SSD 读取对应的 Embedding 行，放进统一内存供 GPU 使用。](pics/uzu-ngram-pipeline.svg)
 
 #### SSD I/O Optimization
 
@@ -681,11 +607,7 @@ Uzu 主要采用以下三种优化方式。
 
 例如：
 
-```text
-Prefetch:    [A, B, C]
-Actual:      [B, C, D]
-New Read:    [D]
-```
+![已提交的预取是 A、B、C，实际需要 B、C、D，B 和 C 直接复用，只补读 D。](pics/uzu-prefetch-dedup.svg)
 
 由于 B 和 C 已经提交读取，只需要额外读取 D。
 
@@ -707,7 +629,7 @@ New Read:    [D]
 
 Uzu 将输入 Prompt 划分为多个 Chunk，在 GPU 计算当前 Chunk 的同时，异步从 SSD 预取下一个 Chunk 所需的 N-gram Embedding，从而隐藏 SSD I/O 延迟。
 
-![预填充时间轴。GPU 计算第 0 块时，SSD 读取第 1 块；GPU 计算第 1 块时，SSD 读取第 2 块。](figures/uzu-overlap.svg)
+![按源码注释的耗时画的 Prefill 时间轴。GPU 计算第 i 个 Chunk 时，SSD 读取第 i+1 个 Chunk 的 Embedding，Chunk 依次为 256、563、1238 Token。](pics/uzu-prefill-overlap.svg)
 
 #### Dynamic Chunk Size
 
@@ -720,9 +642,7 @@ Uzu 将输入 Prompt 划分为多个 Chunk，在 GPU 计算当前 Chunk 的同�
 
 由于 GPU 计算耗时约为 SSD 读取耗时的 2.27 倍，Uzu 对长序列采用约 **2.2 倍递增的 Chunk Size**，并受到 Max Batch Size 的限制。
 
-```text
-256 Tokens → 563 Tokens → 1238 Tokens → ... → Max Batch Size
-```
+![Chunk Size 按约 2.2 倍递增：256 → 563 → 1238 Token，直到 Max Batch Size。](pics/uzu-chunk-growth.svg)
 
 例如，当 GPU 计算 256 个 Token 时，SSD 可以提前读取约 563 个 Token 对应的 Embedding。
 
@@ -738,9 +658,13 @@ $$
 
 在同时支持推测解码和 N-gram Embedding 的配置中，Uzu 将 **Speculative Decoding 与 SSD Prefetch** 结合起来，利用 Draft Model 预测未来可能生成的 Token，提前从 SSD 读取对应的 N-gram Embedding。
 
-在 GPU 构建完整候选 Token Tree 的同时，SSD 可以并行执行预测性预取。图中 A、B、C、D 表示 Embedding 表的行。
+在 GPU 构建完整候选 Token Tree 的同时，SSD 可以并行执行预测性预取。
 
-![Draft Model 预测 A、B、C 并发起预取，GPU 构树确认需要 B、C、D，复用 B 和 C，只补读 D。](figures/uzu-speculation.svg)
+![Draft Model 预测 Token 并发起 SSD 预取，同时 GPU 构建候选 Token Tree。两路汇合后只补读缺失的数据，再交给 Target Model 验证。](pics/uzu-predictive-prefetch.svg)
+
+下图中 A、B、C、D 表示 Embedding 表的行，去重方式与前面 SSD I/O 一节相同。
+
+![预测阶段已提交 A、B、C 的读取，候选树实际需要 B、C、D，B 和 C 直接复用，只补读 D。](pics/uzu-prefetch-dedup.svg)
 
 候选树构建完成后，实际需要的是 B、C、D 三行。B 和 C 复用已提交的读取任务，只需补读 D。A 的读取结果不参与本轮验证。
 
@@ -761,12 +685,7 @@ Uzu 针对不同的计算规模实现了两套 MoE Kernel，通过 Runtime 动�
 
 根据硬件能力和当前处理的 Token 数量选择 Kernel。
 
-```python
-if supports_dynamic_caching and batch_dim <= 32:
-    MoeMega()
-else:
-    MoeStaged()
-```
+![支持 Dynamic Caching 且 batch_dim ≤ 32 时选 MoeMega，否则选 MoeStaged。](pics/uzu-kernel-select.svg)
 
 这里的 `batch_dim` 表示当前处理的 Token 行数。
 
@@ -776,15 +695,13 @@ else:
 
 Uzu 将 MoE Layer 中的多个计算阶段融合到一个 Persistent Kernel 中，让 GPU Threadgroups 持续执行不同的计算任务，减少 Kernel Launch、同步和中间 Tensor 的访存开销。
 
-```text
-Router → Top-K → Gate & Up → Activation → Down → Weighted Sum
-```
+![MoeMega 在一个 Persistent Kernel 内依次执行 Router、Top-K、Gate & Up、Activation、Down 和 Weighted Sum。](pics/uzu-moemega-pipeline.svg)
 
 其中一个值得关注的优化是 **Shared Expert Read Ahead**。
 
 由于 Shared Expert 在 Router 计算完成之前就已经确定，因此可以利用空闲的 GPU Threadgroups 提前读取 Shared Expert 权重，甚至提前执行部分计算。
 
-![MoeMega 在计算路由时预读共享专家权重。路由确定后计算选中专家，最后汇总两路结果。](figures/uzu-mega.svg)
+![Router 计算期间，空闲 Threadgroup 预读 Shared Expert 权重；路由完成后，Shared Expert 和选中的 Routed Expert 一起计算。](pics/uzu-shared-expert-readahead.svg)
 
 这里的 Prefetch 发生在 Unified Memory 和 System Cache 之间，与之前的 SSD Prefetch 属于不同层次的优化。
 
@@ -794,15 +711,13 @@ Router → Top-K → Gate & Up → Activation → Down → Weighted Sum
 
 当 Prefill 需要处理大量 Token 时，Uzu 将计算拆分为多个独立阶段，并在适合的情况下将路由到相同 Expert 的 Token 分组计算，提高权重复用率。
 
-```text
-Router → Top-K → Expert Grouping → Gate & Up → Down → Combine
-```
+![MoeStaged 分多个 Kernel 依次执行 Router、Top-K、Expert Grouping、Gate & Up、Down 和 Combine。](pics/uzu-moestaged-pipeline.svg)
 
 由于不同 Expert 被激活的次数可能存在较大差异，容易产生负载不均衡（Routing Skew）。
 
 例如，将每个 Expert 的任务拆分为最大 32 Tokens 的 Chunk。
 
-![MoeStaged 将四个专家的任务切为八个 Chunk，Worker 完成一个任务后可继续从共享队列取任务。](figures/uzu-work.svg)
+![四个 Expert 的任务按最多 32 Token 切成八个 Chunk 放进共享队列，三个 Worker 空闲就领下一个 Chunk。图中的调度是示意。](pics/uzu-work-stealing.svg)
 
 GPU Worker 通过共享任务队列动态领取计算任务，完成当前任务后可以继续处理其他 Expert 的任务，从而减少 GPU 空闲时间。
 
