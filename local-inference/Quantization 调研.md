@@ -325,15 +325,17 @@ Routed Experts 的 Trellis Codes 占 9.198 GB。加上每行的 Scale 和 Hadama
 
 ## 3. 给定 Bit-width 后，Uzu 怎么真正量化权重？
 
-Uzu 公开了加载和解码权重的代码。下面从解码过程反推 Mirai Small 2.0 怎么表示这些权重。
+Mirai 没有公开 Qwen4-35B-A3B-S 完整的离线量化 Pipeline。下面先看从量化后的模型文件和 Uzu 的解码代码里能确认的部分，再看模型卡里提到的 Quantization-aware Distillation。
 
-### Step 1. Hadamard Transform
+这里的 Part 编号只表示讲解顺序。离线量化时，这些方法具体怎么串成一条完整的 Pipeline，还需要进一步调研。
+
+### Part 1. Hadamard Transform
 
 Qwen4-35B-A3B-S 在输入和输出两个方向做 128 维的 Hadamard Transform，配合随机符号翻转，降低 Outlier 对量化的影响。
 
 在模型文件里可以找到 `input_signs` 和 `output_signs`。看 [moe.rs 第 334–354 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L334-L354) 可以发现，同一层的 Routed Experts 在 Gate + Up 的输入侧共用一组符号，因此同一个 Token 路由到多个 Expert 时，这一步变换的结果可以复用。
 
-### Step 2. Tail-biting Trellis Quantization
+### Part 2. Tail-biting Trellis Quantization
 
 Qwen4-35B-A3B-S 的每个 Tile 有 $16\times16=256$ 个权重。Uzu 每次解码 **4 个权重**，所以解码一个 Tile 需要 64 步。
 
@@ -361,7 +363,7 @@ $$
 
 窗口大小也和 `coarse_bits` 有关。`coarse_bits` 不超过 6 时窗口是 24 bit，其余情况是 32 bit，所以上表里只有 3.5 bpw 用的是 24-bit 窗口。
 
-### Step 3. Computed Codebook
+### Part 3. Computed Codebook
 
 那窗口里的这些 bit 具体怎么变成 4 个权重？
 
@@ -399,7 +401,7 @@ $$
 
 如果 `fine_bits` 大于 0，解码时还要把每个权重的 Fine Bits 和窗口算出的结果合并。具体实现见 [Metal Kernel 里的 refine 和 levels](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/metal/kernel/common/trellis_tail_biting.h#L30-L63)。
 
-### Step 4. Quantization-aware Distillation
+### Part 4. Quantization-aware Distillation
 
 [Qwen4-35B-A3B-S 的模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 还提到，做完 Post-Training Quantization（PTQ）后，又做了一轮 Quantization-aware Distillation，让量化模型的输出进一步接近 Teacher 的输出。具体的蒸馏目标和更新了哪些参数，模型卡里没有展开。
 
