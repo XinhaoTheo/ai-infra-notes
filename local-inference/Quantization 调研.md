@@ -2,11 +2,34 @@
 
 给定内存预算，怎么决定每个 Expert 分到多少 bit？位宽定下来之后，怎么用这些 bit 表示原始权重？
 
-1. **Sushi** 开源了离线量化工具 Bento。以 Mistral 5 为例，Calibration 时根据路由权重和 Expert 的输出计算 Fisher Proxy，再看每多用一单位存储空间能减少多少误差，优先给收益高的 Expert 提升位宽。
+**Sushi**
 
-   真正量化权重时，STQ 用校准时收集的激活值估计 Hessian，对权重和 Hessian 做相应的 Hadamard Transform。每个 Block 先用 Trellis Search 找到误差较小的编码，再由 LDLQ 根据变换后的 Hessian，把这个 Block 的量化误差补偿到后续 Block。最后把选出的编码打包成 Bitstream。
+下面根据 Sushi 开源的 Bento，整理 Mistral 5 的位宽分配和 STQ 的量化流程。
 
-2. **Uzu** 这部分主要看三件事。怎么用 Routing Weight 或 KL 判断哪些 Expert 值得多分几个 bit，YAQA 怎么利用输入和输出两侧的统计量补偿误差，以及 Trellis 怎么用 Coarse Bits 和 Fine Bits 表示不同位宽的权重。
+| 阶段 | 方法 | 具体怎么做 |
+| --- | --- | --- |
+| 校准 | 激活统计 | 收集路由权重和 Expert 输出，用各投影的输入激活 $X$ 估计 Hessian（$X^\top X$）。 |
+| 评估重要性 | Fisher Proxy | 把路由权重的平方乘以 Expert 输出的能量，再对所有校准 Token 求和。 |
+| 分配位宽 | 多选背包（MCKP） | 按每增加一字节能减少的估计误差排序，优先给收益高的 Expert 升档。 |
+| 变换权重 | Hadamard Transform | 分散权重中的 Outlier，把 Hessian 变换到相同的坐标系。 |
+| 逐块量化 | Trellis Search | 为当前 Block 搜索累计重建误差较小的编码路径。 |
+| 误差补偿 | LDLQ Error Feedback | 用变换后的 Hessian 算出补偿系数，每量化一个 Block 就修正后续 Block 的量化目标。 |
+| 打包存储 | Bit Packing | 把选中的编码打包成 Bitstream，推理时按滑动窗口解码。 |
+
+**Uzu**
+
+Mirai 没有公开 Qwen4-35B-A3B-S 完整的离线量化流程。下面按阶段汇总不同版本的模型卡和 Lalamo 源码里能确认的方法。
+
+| 阶段 | 方法 | 具体怎么做 |
+| --- | --- | --- |
+| 校准 | Fisher 估计 | 从 Teacher 采样答案，或遍历候选答案，用梯度估计舍入误差对输出的影响。 |
+| 评估重要性 | Routing Weight、KL 消融 | 统计 Expert 分到的路由权重占比，或测量改变位宽后输出分布的变化。 |
+| 分配位宽 | 分层预算、按矩阵选档 | 按层划分预算，再给各个 Expert 的 Gate + Up 和 Down 分别选档。 |
+| 变换权重 | Hadamard、Kronecker Rotation | 通过旋转分散 Outlier，同层多个 Expert 可以复用输入变换。 |
+| 舍入与误差补偿 | RTN、Fisher 加权舍入、YAQA | 舍入时可按敏感度给误差加权。YAQA 可利用输入和输出两侧的统计量补偿误差。 |
+| 权重编码 | 分组量化、码本量化、Trellis | 分组共享 Scale，或用编码查表。Trellis 每 4 个权重共用 Coarse Bits，Fine Bits 单独分配。 |
+| 精度恢复 | QAT、Quantization-aware Distillation | 训练时模拟量化误差。蒸馏时对齐 Teacher 的输出，调整 Scale、Norm 或权重。 |
+| 推理解码 | Computed Codebook | 按 Expert 的位宽读取编码，用窗口状态和 Scale 重建 Trellis 权重。 |
 
 # Sushi
 
