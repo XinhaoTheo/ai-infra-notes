@@ -42,14 +42,14 @@ f.* += @as(f64, w) * w * energy;
 从这行代码可以反推出计算公式。
 
 $$
-F_e=\sum_{t:\,e\in\operatorname{TopK}(t)} r_{t,e}^{2}\lVert y_{t,e}\rVert_2^2
+F_e=\sum_{t:\thinspace e\in\mathrm{TopK}(t)} r_{t,e}^{2}\lVert y_{t,e}\rVert_2^2
 $$
 
 也就是说，这个方法考虑了三个方面。
 
 - **Router 给这个 Expert 分配的权重。** $r_{t,e}$ 是 Token $t$ 对 Expert $e$ 的路由权重。
-- **Expert 实际输出的能量。** $y_{t,e}$ 是该 Expert 在加权合并前的输出，$\lVert y_{t,e}\rVert_2^2$ 是它的输出能量。
-- **Expert 被激活的频率。** 每次选中 Expert $e$ 时，都会累加一项。$F_e$ 是它在整个校准数据集上的累计重要性。
+- **Expert 实际输出的能量。** $y_{t,e}$ 是该 Expert 在加权合并前的输出， $\lVert y_{t,e}\rVert_2^2$ 是它的输出能量。
+- **Expert 被激活的频率。** 每次选中 Expert $e$ 时，都会累加一项。 $F_e$ 是它在整个校准数据集上的累计重要性。
 
 ## 2. 如何在给定内存预算下分配 Bit-width？
 
@@ -64,7 +64,7 @@ $$
 可以将位宽分配理解为一个带内存约束的优化问题。
 
 $$
-\min_{\{b_e\}}\sum_e D_e(b_e)
+\min_{\lbrace b_e\rbrace}\sum_e D_e(b_e)
 \qquad \text{s.t.}\quad
 \sum_e M_e(b_e)\leq M_{\text{Budget}}
 $$
@@ -77,7 +77,9 @@ $$
 
 在预算允许的情况下，优先升级 Score 最高的 Expert。
 
-![根据 Fisher Proxy 分配初始位宽，再按单位存储收益从高到低检查候选升级，得到混合位宽方案。](pics/sushi-bit-allocation.svg)
+![三个 Expert 初始都是 2 bit，候选升级按 Score 从高到低排序，预算够升级 3 次，最终 A 为 2.5 bit，B 为 2.25 bit，C 保持 2 bit。](pics/sushi-bit-allocation.svg)
+
+图中省略了一个约束。实际分配初始位宽时，每层默认最多只有 30% 的 Expert 可以放在最低档，其余从更高一档开始。
 
 ## 3. 给定 Bit-width 后，Sushi 怎么真正量化权重？
 
@@ -85,7 +87,7 @@ $$
 
 Sushi 的 STQ 大致可以分成四个步骤。
 
-![校准数据和原始权重经过相应的变换后，LDLQ 逐块补偿误差，并调用 Trellis Search 生成压缩编码。](pics/sushi-stq-overview.svg)
+![校准激活得到 Hessian，Hessian 和权重分别做 Hadamard 变换后进入 LDLQ。LDLQ 把量化目标交给 Trellis Search，再用返回的量化误差修正后续权重块。](pics/sushi-stq-overview.svg)
 
 ### Step 1. Calibration
 
@@ -139,7 +141,7 @@ $$
 
 再举一个只看两个权重的例子。假设分解得到的补偿系数为 $L_{21}=0.9$。先量化第二个权重，得到误差 $e_2=w_2-\hat w_2$。然后用这个系数将误差补偿给第一个权重，把它的量化目标调整为 $w_1+0.9e_2$，再对这个值进行量化。
 
-![变换后的 Hessian 提供反馈系数，LDLQ 修正当前权重块，Trellis 编码后得到的重建误差用于补偿后续权重块。](pics/sushi-ldlq-feedback.svg)
+![先把 0.70 量化为 0.50，得到误差 0.20，乘以系数 0.9 后加到第一个权重上，新的量化目标为 0.78，再量化为 1.00。](pics/sushi-ldlq-feedback.svg)
 
 总结一下，Hadamard 决定我们在哪个坐标系下量化，Calibration 提供计算误差补偿系数所需的输入统计量，LDLQ 则负责在逐块量化的过程中执行补偿。
 
@@ -165,14 +167,7 @@ Sushi 使用自己的 Trellis Quantization 算法（STQ）对权重进行压缩�
 
 以 2-bit 量化为例。
 
-```text
-Bitstream  1011 0010 1101 0100 1110 0011 1001
-
-Window 0  [1011 0010 1101 0100]                → W0, W1
-Window 1       [0010 1101 0100 1110]           → W2, W3
-Window 2            [1101 0100 1110 0011]      → W4, W5
-Window 3                 [0100 1110 0011 1001] → W6, W7
-```
+![四个 16-bit 窗口依次右移 4 bit，每个窗口沿用前面的 12 bit，新增 4 bit，解码出两个权重。](pics/sushi-sliding-window.svg)
 
 每次复用 12 bit，只需新增 4 bit 就可以解码两个权重，因此平均位宽为
 
@@ -211,7 +206,7 @@ $$
 
 以 2.25 bpw 为例，假设有下面几条候选路径。图中的误差为示意值。
 
-![第一步选择 1010 的误差更小，但先选 0110，再选 11001，两步的累计误差最低，为 0.04。](pics/sushi-trellis-paths.svg)
+![Greedy 第一步选误差更小的 1010，累计误差最低只能到 0.16；先选 0110 再选 11001，累计误差为 0.04。](pics/sushi-trellis-paths.svg)
 
 如果采用 Greedy Search，第一步会选择 `1010`。但从整体来看，先选择 `0110`，再选择 `11001`，可以获得更低的累计误差。
 
@@ -245,13 +240,13 @@ $$
 我们希望量化前后的输出尽可能接近，因此用输出的平方误差定义重构损失：
 
 $$
-\mathcal L=\frac12\|XW-X\hat W\|_F^2
+\mathcal L=\frac12\lVert XW-X\hat W\rVert_F^2
 $$
 
 令权重量化误差为 $\Delta W=W-\hat W$，则：
 
 $$
-\mathcal L=\frac12\|X\Delta W\|_F^2
+\mathcal L=\frac12\lVert X\Delta W\rVert_F^2
 $$
 
 这个损失是各个输出通道的损失之和。只看其中一个输出通道，记 $\Delta W$ 中对应的那一列为 $\Delta w$，则该通道的损失为：
@@ -259,7 +254,7 @@ $$
 $$
 \begin{aligned}
 \mathcal L_{\text{单通道}}
-&=\frac12\|X\Delta w\|_2^2 \\
+&=\frac12\lVert X\Delta w\rVert_2^2 \\
 &=\frac12(X\Delta w)^\top(X\Delta w) \\
 &=\frac12\Delta w^\top\underbrace{X^\top X}_{H}\Delta w
 \end{aligned}
@@ -277,4 +272,4 @@ $$
 \boxed{H=\nabla_{\Delta w}^2\mathcal L_{\text{单通道}}=X^\top X}
 $$
 
-对于给定的校准数据，$X^\top X$ 是这个单通道重构损失的精确 Hessian。这里的近似在于，我们用有限的校准样本来估计 Expert 在实际输入分布下对量化误差的敏感程度。
+对于给定的校准数据， $X^\top X$ 是这个单通道重构损失的精确 Hessian。这里的近似在于，我们用有限的校准样本来估计 Expert 在实际输入分布下对量化误差的敏感程度。
