@@ -6,9 +6,9 @@
 
    真正量化权重时，STQ 用校准时收集的激活值估计 Hessian，对权重和 Hessian 做相应的 Hadamard Transform。每个 Block 先用 Trellis Search 找到误差较小的编码，再由 LDLQ 根据变换后的 Hessian，把这个 Block 的量化误差补偿到后续 Block。最后把选出的编码打包成 Bitstream。
 
-2. **Uzu** 这部分以 Qwen4-35B-A3B-S 为例。Mirai 没有公开这个模型完整的离线量化 Pipeline。根据模型卡，Qwen3.8-Flash-Next-S 实验版按每个 Expert 分到的 Routing Weight 占比分配位宽，Qwen4-35B-A3B-S 则根据在完整量化模型上测得的 KL Divergence 分配位宽。
+2. **Uzu** 这部分把 Mirai 不同模型的量化方法放在一起看。Qwen3.8-Flash-Next-S 的 small 实验版按 Routing Weight 给 Expert 分配位宽，Qwen4-35B-A3B-S 看的是整个量化模型的 KL。其他模型还有按矩阵、按一组层分配位宽的做法。
 
-   从 Qwen4 的模型文件和 Uzu 的解码代码里，可以看到每个 Expert 实际分到了多少 bit、Hadamard Transform 怎么做，以及怎么通过 Computed Codebook 把 Tail-biting Trellis 的编码还原成权重。模型卡还提到量化后做了 Quantization-aware Distillation。至于离线量化时怎么搜索编码、有没有用 LDLQ 做误差补偿，还需要进一步调研。
+   位宽定下来之后，还得决定每个权重怎么取舍。d3-flash-M 用 YAQA 补偿舍入误差，Qwen3.5-9B-S 用 Fisher Sketch 给舍入误差加权。后面再用 Qwen4 的模型文件走一遍 Tail-biting Trellis 的解码过程。
 
 # Sushi
 
@@ -241,7 +241,7 @@ Target Weights → Candidate Codes → Trellis Search → Selected Path → Pack
 
 # Uzu
 
-下面以 [Qwen4-35B-A3B-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 为例，看看 Uzu 里的 Mirai Small 2.0 怎么量化 MoE 模型。
+Mirai 在不同模型上试过哪些量化方法？怎么分配位宽，怎么量化权重，量化后还训练哪些参数？下面按这几个问题分别看。讲到具体怎么解码时，主要用 [Qwen4-35B-A3B-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 的模型文件。
 
 | 模型 | Qwen4-35B-A3B-S |
 | --- | --- |
@@ -251,19 +251,20 @@ Target Weights → Candidate Codes → Trellis Search → Selected Path → Pack
 | 权重量化方式 | Tail-biting Trellis Quantization |
 | Hadamard Block | H128 |
 
-从模型文件里能读出每个 Expert 分到了多少 bit，从 Uzu 的解码代码里能看出这些 bit 怎么还原成权重。但为什么给这个 Expert 分这么多 bit，量化时又是怎么找到这串编码的？Mirai 还没有公开完整的离线量化 Pipeline。
+先把公开的模型卡、Lalamo 的量化代码和 Uzu 的推理代码对照起来看。表里也列了量化器支持的可选方法。具体到 Qwen4-35B-A3B-S，Mirai 还没有公开完整的离线量化 Pipeline。
 
-| 模块 | 目前能确认什么 | 源码或依据 |
+| 模块 | 不同模型怎么做 | 源码或依据 |
 | --- | --- | --- |
-| Hadamard / Incoherence Transform | Qwen4 使用 H128。Lalamo 里可以看到输入和输出两个方向的随机符号翻转和 Hadamard Transform。 | [incoherence.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/incoherence.py#L191-L202)、[moe.rs](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L83-L100) |
-| YAQA 误差补偿 | Lalamo 对 Fisher 矩阵做分块 LDL 分解，用得到的系数和量化残差计算补偿量。Qwen4 是否用了 YAQA 还无法确认。 | [yaqa.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L105-L142) |
-| Trellis 数据格式 | Uzu 给出了每种位宽对应的 `coarse_bits` 和 `fine_bits`，可以算出每个 Tile 占多少空间。 | [matmul_b.rs](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/common/kernel/matmul/matmul_b.rs#L229-L283) |
-| Mixed Bit-width Expert 加载 | Gate + Up 和 Down 分开加载。Uzu 从 `bits_per_weight` 里读取每个 Expert 已经分到的位宽。 | [读取位宽](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L202-L235)、[加载两个 Projection](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301) |
-| Trellis 解码 | 可以看到窗口怎么首尾相接、每次怎么解码出 4 个值，以及怎么用 Scale 还原权重。 | [CPU](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/cpu/kernel/trellis_tail_biting.rs#L9-L105)、[Metal](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/metal/kernel/common/trellis_tail_biting.h#L30-L63) |
-| Expert KL 敏感度评估 | 模型卡提到在完整量化模型上测 KL。未找到单独评估某个 Expert 在不同位宽下对 KL 影响的代码。 | [Qwen4 模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) |
-| Expert 位宽分配 | 模型文件给出了分配结果。未找到在内存预算下根据 KL 选择位宽组合的代码。 | [Qwen4 模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)、[模型文件](https://huggingface.co/trymirai/Qwen4-35B-A3B-S/tree/42cf100570e3d441ae929d049b3061fcb7f9e9bd) |
-| Mirai-S Trellis 编码搜索 | 未找到从原始权重搜索 Tail-biting Trellis 编码的实现。Lalamo 里的 `QTIP Gaussian` 只支持加载已有的量化参数。 | [qtip_gaussian.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L97-L108) |
-| Quantization-aware Distillation | 模型卡确认 PTQ 后做了蒸馏。未找到训练代码，无法确认用了什么 Loss、更新了哪些参数。 | [Qwen4 模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) |
+| Calibration | 统计路由权重、从 Teacher 采样估计 Fisher，或者直接对所有候选答案计算 Fisher。 | [Qwen3.8 small](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental)、[d3-flash-M](https://huggingface.co/trymirai/d3-flash-M)、[d3-flash-S](https://huggingface.co/trymirai/d3-flash-S) |
+| 敏感度评估 | Qwen3.8 small 看 Routing Weight。用 KL 的版本里，有的看下一个 Token，有的看候选答案的分布。 | [Qwen4-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)、[d3-flash-S](https://huggingface.co/trymirai/d3-flash-S) |
+| 位宽分配 | 可以按 Expert、矩阵或一组层分配，也可以按层调整预算。 | [Inkling-S](https://huggingface.co/trymirai/Inkling-2-Mini-S)、[Qwen3.5-S](https://huggingface.co/trymirai/Qwen3.5-9B-S)、[Muse-Glimmer-S](https://huggingface.co/trymirai/Muse-Glimmer-1.5-30B-S) |
+| Incoherence Transform | 分块 Hadamard 或 Kronecker 随机旋转。 | [Hadamard](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/incoherence.py#L191-L215)、[Kronecker](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/incoherence.py#L328-L349) |
+| 舍入和误差补偿 | 最近邻舍入（RTN）、Fisher 加权舍入、YAQA。Lalamo 还支持对量化残差单独做低秩近似。 | [yaqa.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L105-L156)、[hybrid.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/hybrid.py#L76-L94) |
+| 权重格式 | 分组整数、MLX、NVFP4、D4 Lattice、Trellis 等。同一个模型可以混用。 | [Lalamo 的格式定义](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/__init__.py#L1-L23) |
+| Mixed Bit-width Expert 加载 | Uzu 分别加载 Gate + Up 和 Down，支持 Mirai-M、Mirai-S 和 NVFP4。 | [moe.rs](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L176-L259)、[两个 Projection](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301) |
+| Trellis 编码搜索 | QTIP 公开了 Viterbi 搜索。Mirai 公开了多种编码格式，暂时没有找到对应的完整搜索代码。 | [QTIP](https://github.com/Cornell-RelaxML/qtip/blob/e90c6688c8dfae326a3a81b5eb032db7c6680ec0/lib/codebook/bitshift.py#L204-L290)、[Lalamo](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L97-L108) |
+| Trellis 解码 | 有的按行存初始状态，有的每隔一段重新开始，Tail-biting 则复用末尾的 bit。 | [QTIP Gaussian](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L54-L95)、[CPU](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/cpu/kernel/trellis_tail_biting.rs#L9-L105)、[Metal](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/metal/kernel/common/trellis_tail_biting.h#L30-L63) |
+| 量化后训练 | 有的只做 PTQ，有的只调 Scale，也有的会更新权重、Norm 或输出层。 | [Mirai 的量化方法](https://trymirai.com/blog/quantization)、[Qwen3.8-27B-XS](https://huggingface.co/trymirai/Qwen3.8-27B-XS) |
 
 ## 1. Uzu 如何判断 Expert 的重要性？
 
@@ -297,7 +298,37 @@ $$
 
 Qwen4-35B-A3B-S 在 romakl 的 20 段对话上测得的 KL 为 0.1086，和 BF16 原始模型的 Top-1 一致率为 90.5%。这是整个模型的评测结果。具体到单个 Expert，怎么测出不同位宽对 KL 的影响，模型卡里没有展开。
 
+**同样用 KL，具体是在给谁分配位宽？**
+
+| 模型 | 分配粒度 | 怎么衡量 |
+| --- | --- | --- |
+| [Qwen3.5-2B-S](https://huggingface.co/trymirai/Qwen3.5-2B-S)、[4B-S](https://huggingface.co/trymirai/Qwen3.5-4B-S)、[9B-S](https://huggingface.co/trymirai/Qwen3.5-9B-S) | 每个矩阵 | 对不同位宽做 KL 消融实验。 |
+| [Qwen3.8-27B-S](https://huggingface.co/trymirai/Qwen3.8-27B-S) | 每个矩阵 | 根据实测 KL 选择位宽。 |
+| [Inkling-2-Mini-S](https://huggingface.co/trymirai/Inkling-2-Mini-S)、[Qwen4-35B-A3B-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) | 每个 Expert | Qwen4 还明确提到在完整的量化模型里测 KL。 |
+| [Muse-Glimmer-1.5-30B-S](https://huggingface.co/trymirai/Muse-Glimmer-1.5-30B-S) | 一组层 | 根据实测 KL 给整组层选位宽。 |
+| [d3-flash-S](https://huggingface.co/trymirai/d3-flash-S) | 每个矩阵 | 比较候选答案的概率分布。通用评测和对推理任务加权的评测各占一半。 |
+
+d3-flash-S 还给出了这次分配的结果。输入 Embedding 用 2-bit D4 Lattice，省下来的空间给了中间几层的 MLP。
+
 ## 2. 如何在给定内存预算下分配 Bit-width？
+
+**Qwen3.8-Flash-Next-S 怎么给不同层分预算？**
+
+[原版 v11p](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-experimental) 的 Routed Experts 平均为 2.4 bpw。[small 版](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental) 把平均位宽降到 1.85 bpw，层间预算的调整幅度也从 0.3 bpw 缩小到 0.15 bpw。下面是 small 版的分配。
+
+| 层号 | 相对每层基础预算的调整 |
+| --- | ---: |
+| 0–11、24–35 | 不变 |
+| 12–23 | 每个 Expert 权重多分 0.15 bit |
+| 36–47 | 每个 Expert 权重少分 0.15 bit |
+
+这里有两个不同的分配问题。层间预算决定这一层总共能用多少 bit，层内再根据 Routing Weight 给不同 Expert 分配位宽。表里的 0.15 bit 是预算的变化。实际分下来，Gate + Up 平均 1.73 bpw，Down 平均 2.03 bpw。Attention、DeltaNet、Shared Expert 和 LM Head 用 5 bit，Token Embedding 用 4 bit。
+
+**如果限制的是整个权重文件的大小呢？**
+
+[Qwen3.8-27B-S-6GiB](https://huggingface.co/trymirai/Qwen3.8-27B-S-6GiB) 要把权重文件控制在 6 GiB 以内。每个矩阵可以选每 4 个权重新增 6、7 或 8 bit，对应 1.5、1.75 或 2 bpw，初始状态和 Scale 另算。[27B-XS](https://huggingface.co/trymirai/Qwen3.8-27B-XS) 用了同样的三个档位。两个版本都提到按实测代价选档，但没有给出代价函数。它们的输出层也不同，6 GiB 版是 3 bit，XS 版是 4 bit。
+
+**再看 Qwen4-35B-A3B-S。**
 
 目前并没用明确的确定的算法发现，下面记录的只是一些注意到的现象
 
@@ -349,19 +380,186 @@ $$
 
 Routed Experts 的 Trellis Codes 占 9.198 GB。加上每行的 Scale 和 Hadamard 变换用到的符号位，一共占 9.268 GB，折合 **2.302 bpw**。
 
+**Lalamo 里能不能直接看到分配位宽用的误差估计？**
+
+[IntSpec](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/int.py#L259-L275) 和 [MLXSpec](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/mlx.py#L176-L185) 都有 `rate` 和 `distortion`。前者估计每个权重占多少 bit，后者根据位宽、分组大小和标准正态分布的取值范围估计舍入误差。[Microfloat 和 Lloyd-Max](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/data/estimate_distortion.py#L80-L106) 还有另一种做法，生成一批正态分布的权重，实际压缩再解码，统计平均平方误差。
+
+这能比较不同量化格式本身的误差。同一组参数应用在两个不同的 Expert 上，估计值可以完全一样。要知道哪个 Expert 降一档对模型输出影响更大，还需要额外的敏感度信息。
+
 ## 3. 给定 Bit-width 后，Uzu 怎么真正量化权重？
 
-Mirai 没有公开 Qwen4-35B-A3B-S 完整的离线量化 Pipeline。下面先看从量化后的模型文件和 Uzu 的解码代码里能确认的部分，再看模型卡里提到的 Quantization-aware Distillation。
+先看能从代码里连起来的一条路径。[Lalamo 的 HybridSpec](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/hybrid.py#L60-L95) 在启用旋转时先对权重做变换。如果传入了校准得到的输入、输出侧统计量，也要把它们变换到相同的坐标系，再交给具体的量化器。
 
-这里的 Part 编号只表示讲解顺序。离线量化时，这些方法具体怎么串成一条完整的 Pipeline，还需要进一步调研。
+比如选用 [IntSpec](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/int.py#L277-L303) 并传入这些统计量，代码会先调用 YAQA 做误差补偿，再把结果存成分组整数。换成 [QTIP Gaussian](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L97-L108)，这里就只能加载已有的量化参数了。下面的 Part 只表示讲解顺序。Mirai 怎么把这些方法串成 Qwen4 的离线量化 Pipeline，还需要进一步调研。
 
-### Part 1. Hadamard Transform
+### Part 1. Calibration 和 Incoherence Transform
+
+**Calibration 收集什么？**
+
+前面 Qwen3.8 small 统计路由权重，是为了决定给谁多分几个 bit。位宽确定后，还要知道哪些方向的舍入误差对输出影响更大。同样是 d3-flash，Mirai 给出了两种估计 Fisher 的方法。
+
+- [d3-flash-M](https://huggingface.co/trymirai/d3-flash-M) 用 3,072 条决策样本。从冻结的 Teacher 按温度 1 采样答案，每条样本只在决策位置计算损失，梯度沿整个输入上下文回传。
+- [d3-flash-S](https://huggingface.co/trymirai/d3-flash-S) 的候选答案很少，可以枚举所有选项。对每个选项算梯度，再按模型给这个选项的概率加权，得到决策分布的 Fisher，并为每个矩阵估计输入、输出两侧的敏感度。
+
+假设 $p_i$ 是模型选第 $i$ 个答案的概率，$g_i=\nabla_W\log p_i$，把梯度展开成向量。对一条输入，这两种做法的关系可以写成
+
+$$
+F=\sum_i p_i g_i g_i^\top,\qquad
+\hat F=g_y g_y^\top,\quad y\sim p
+$$
+
+左边把所有选项都算一遍，右边采样一个选项来估计。实际计算时可以只保存两侧的因子。
+
+[Qwen3.5-9B-S](https://huggingface.co/trymirai/Qwen3.5-9B-S) 还提到用模型自身输出分布的 Fisher Sketch 给舍入误差加权。这里的 Fisher 用来决定权重往哪个方向舍入，前面 Sushi 的 Fisher Proxy 则把一个 Expert 的重要性归纳成一个分数，用来分配位宽。
+
+**Hadamard Transform**
 
 Qwen4-35B-A3B-S 在输入和输出两个方向做 128 维的 Hadamard Transform，配合随机符号翻转，降低 Outlier 对量化的影响。
 
 在模型文件里可以找到 `input_signs` 和 `output_signs`。看 [moe.rs 第 334–354 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L334-L354) 可以发现，同一层的 Routed Experts 在 Gate + Up 的输入侧共用一组符号，因此同一个 Token 路由到多个 Expert 时，这一步变换的结果可以复用。
 
-### Part 2. Tail-biting Trellis Quantization
+[Lalamo](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/incoherence.py#L191-L215) 里还能看到，做 Hadamard Transform 时，除了权重，输入侧和输出侧的统计量也要做相应的变换。否则后面补偿误差时，权重的第 $i$ 维和统计量的第 $i$ 维已经对不上了。
+
+**Kronecker Rotation**
+
+[Qwen3.8-Flash-Next-S 的格式说明](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental/blob/main/FORMAT.md) 给了一个具体的例子。Gate + Up 的输入维度是 $2560=512\times5$，可以把一个 512 维的 Hadamard 矩阵和一个 5 维的正交矩阵组合起来。
+
+$$
+R=H_{512}\otimes Q_5,\qquad x'=R(s\odot x)
+$$
+
+$s$ 是随机符号。计算时把输入排成 $512\times5$，沿两个方向分别做变换，就不用存一个 $2560\times2560$ 的旋转矩阵。Down 的输入维度是 $640=128\times5$，对应的就是 $H_{128}\otimes Q_5$。同一份输入的旋转结果可以给多个矩阵复用。源码见 [KroneckerProcessor](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/incoherence.py#L328-L349)。
+
+### Part 2. RTN 和 YAQA 怎么决定权重往哪边舍入？
+
+**Round-to-Nearest（RTN）**
+
+固定好 Scale 和 Zero Point 后，RTN 把每个权重舍入到离它最近的可表示值。这样单个权重的绝对误差最小，但多个权重的误差传到模型输出时，可能互相抵消，也可能叠加。
+
+**YAQA Error Feedback**
+
+[YAQA 论文](https://arxiv.org/abs/2505.22988) 考虑了两个问题。某个输入维度的误差会被放大多少？这一层的输出发生变化后，后面的层又会把变化放大多少？
+
+用 $W$ 表示待量化的权重（行对应输出，列对应输入），$\hat W$ 表示量化后再解码的权重，$E=W-\hat W$。在 [Lalamo 的实现](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L105-L156) 里，输入侧和输出侧都有统计量时，加权误差可以写成
+
+$$
+D=\operatorname{tr}(E^\top F_{\rm out} E F_{\rm in})
+$$
+
+$F_{\rm in}$ 描述输入维度之间的关系，$F_{\rm out}$ 描述输出维度之间的关系。只有输入侧时，令 $F_{\rm out}=I$，再取 $F_{\rm in}=X^\top X$，就回到了前面 Sushi 里讲的输出重构误差。
+
+**具体怎么补偿？**
+
+把两侧的矩阵分别做[分块 LDL 分解](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/block_ldl.py#L22-L56)，去掉单位对角块，输入侧得到下三角矩阵 $L$，输出侧转置后得到上三角矩阵 $U$。对照 [calculate_adjustment](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L128-L142)，先用原始权重做一次量化得到 $E$。Fixpoint 版本下一轮送去量化的权重为
+
+$$
+W_{\rm target}=W+\underbrace{EL}_{\text{输入侧}}+\underbrace{UE}_{\text{输出侧}}+\underbrace{UEL}_{\text{两侧共同作用}}
+$$
+
+只传输入侧的统计量，就只加 $EL$。只传输出侧，就只加 $UE$。两侧都传，三个补偿项都会用到。拿这个目标重新量化，再用原始权重减去这次的解码结果，就得到了下一轮的 $E$。
+
+Lalamo 里有两种执行方式。下表中的量化器在传入校准得到的 `preconditioner` 时才调用 YAQA。
+
+| 实现 | 误差怎么传递 | 哪些量化器会调用 |
+| --- | --- | --- |
+| [Blockwise](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L280-L385) | 从右下角开始，按反对角线处理 Block。同一条反对角线上的 Block 可以并行，后面的 Block 用已量化部分的残差修正目标。 | [Int](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/int.py#L277-L293)、[Lloyd-Max](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/lloyd_max.py#L422-L441) |
+| [Fixpoint](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L158-L223) | 先把整块权重量化一次，再用上一轮的残差修正原始权重，重新量化。代码会检查收敛、两轮间的循环，并记录加权误差最小的结果。 | [MLX](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/mlx.py#L187-L207)、[Microfloat](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/microfloat.py#L260-L280) |
+
+**哪些模型明确用了 YAQA？**
+
+- [Mirai 最初发布的 Qwen3.5 0.8B、2B、4B 的 M/L 版本](https://trymirai.com/blog/quantization) 用校准数据估计 Fisher，PTQ 用加了数值稳定性处理的 YAQA。
+- [d3-flash-M](https://huggingface.co/trymirai/d3-flash-M) 的 Transformer 矩阵用 YAQA，输入 Embedding 和决策头用 RTN。两组实验都是 INT4、Group Size 64，在相同的 5,500 条 CLINC150+OOS 样本上，平均 Teacher KL 从 RTN 的 0.07883 降到 0.00938。这个版本没有再做蒸馏。
+- [Qwen3.5-9B-Ambient](https://huggingface.co/trymirai/Qwen3.5-9B-Ambient) 明确提到视觉编码器用了 YAQA，目标格式是对称 INT8。这个说明只覆盖视觉编码器。
+
+Qwen4-35B-A3B-S 的模型卡没有交代舍入时用了哪种补偿方法。仅凭 Trellis 解码代码，还无法判断它是否用了 YAQA 或 LDLQ。
+
+**量化完还可以怎么处理残差？**
+
+[HybridSpec](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/hybrid.py#L76-L94) 还留了一条可选路径。把原始权重减去解码后的权重，得到残差，再交给 Adapter 压缩。选用 [LowRankSpec](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/low_rank.py#L58-L92) 时，用截断 SVD 保留其中几个主要方向。这样要额外存两个小矩阵，和 YAQA 在舍入前修正目标的做法不同。
+
+### Part 3. 同样的 Bit-width，权重怎么存？
+
+**分组量化**
+
+把一行权重分成多个 Group，每组共用一份 Scale。G32 和 G64 分别代表每 32 个和每 64 个权重一组。用 $q$ 表示编码，$s$ 表示 Scale，下面几种格式还原权重的方式不同。
+
+| 格式 | 怎么还原权重 | 用在哪些模型里 |
+| --- | --- | --- |
+| 对称 INT8 | 把 $q$ 看成有符号整数，$\hat w=sq$。 | Mirai-L 的主要权重。 |
+| 非对称 INT4 | 每组再存一个整数 Zero Point，$\hat w=s(q-z)$。 | 多数 Mirai-M 的主要权重。 |
+| MLX Affine | 每组存 Scale 和 Bias，$\hat w=sq+b$。 | [Qwen3.5-9B-Dash](https://huggingface.co/trymirai/Qwen3.5-9B-Dash) 的主体投影用 2 bit，配合 H128。DFlash 和 Weaver 的投影用 2 bit、G128 和 H32。 |
+| NVFP4 | 4 个 bit 表示一个非均匀分布的浮点值，再乘上分组和全局的 Scale。 | [Inkling-2-Mini-M](https://huggingface.co/trymirai/Inkling-2-Mini-M) 混用 NVFP4 和 INT4，Attention 用 INT8。 |
+
+源码见 [Int](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/int.py#L53-L126)、[MLX](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/mlx.py#L52-L94) 和 [Microfloat](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/microfloat.py#L54-L106)。Lalamo 还支持 MXFP4 和 [Lloyd-Max](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/lloyd_max.py#L69-L87)。Lloyd-Max 用编码去查预先生成的非均匀码本，码本随位宽和 Group Size 等参数变化。
+
+**同一系列的 M 和 L 怎么选 Group Size？**
+
+下表里 M 都用非对称 INT4，L 都用对称 INT8，Scale 都是 BF16。模型名可以直接点开看各自的模型卡。
+
+| 系列 | Mirai-M | Mirai-L | Group Size |
+| --- | --- | --- | --- |
+| Qwen3.5 | [0.8B](https://huggingface.co/trymirai/Qwen3.5-0.8B-M)、[2B](https://huggingface.co/trymirai/Qwen3.5-2B-M)、[4B](https://huggingface.co/trymirai/Qwen3.5-4B-M) | [0.8B](https://huggingface.co/trymirai/Qwen3.5-0.8B-L)、[2B](https://huggingface.co/trymirai/Qwen3.5-2B-L)、[4B](https://huggingface.co/trymirai/Qwen3.5-4B-L) | 32 |
+| Qwen3.6 | [27B](https://huggingface.co/trymirai/Qwen3.6-27B-M) | [27B](https://huggingface.co/trymirai/Qwen3.6-27B-L) | 64 |
+| Qwen3.8 | [27B](https://huggingface.co/trymirai/Qwen3.8-27B-M) | [27B](https://huggingface.co/trymirai/Qwen3.8-27B-L) | 64 |
+| Muse-Glimmer | [30B](https://huggingface.co/trymirai/Muse-Glimmer-30B-M) | [30B](https://huggingface.co/trymirai/Muse-Glimmer-30B-L) | 64 |
+| LFM2.5 | [230M](https://huggingface.co/trymirai/LFM2.5-230M-M)、[350M](https://huggingface.co/trymirai/LFM2.5-350M-M)、[1.2B-Instruct](https://huggingface.co/trymirai/LFM2.5-1.2B-Instruct-M)、[1.2B-Thinking](https://huggingface.co/trymirai/LFM2.5-1.2B-Thinking-M)、[2.6B](https://huggingface.co/trymirai/LFM2.5-2.6B-M) | [230M](https://huggingface.co/trymirai/LFM2.5-230M-L)、[350M](https://huggingface.co/trymirai/LFM2.5-350M-L)、[1.2B-Instruct](https://huggingface.co/trymirai/LFM2.5-1.2B-Instruct-L)、[1.2B-Thinking](https://huggingface.co/trymirai/LFM2.5-1.2B-Thinking-L)、[2.6B](https://huggingface.co/trymirai/LFM2.5-2.6B-L) | 64 |
+
+同样是 INT4，分组越小，需要存的 Scale 和 Zero Point 就越多。只算每组 16-bit Scale 和 4-bit Zero Point，G32 平均每个权重占 $4+20/32=4.625$ bit，G64 是 $4+20/64=4.3125$ bit。分组小的好处是每组可以单独适应更小范围内的权重。
+
+[Qwen3.5-9B-L](https://huggingface.co/trymirai/Qwen3.5-9B-L) 主模型也是 G64 的 INT8，随模型一起发布的 DFlash 和 [Weaver](https://huggingface.co/trymirai/weaver) 投影却只用了 2 bit。9B 的 M 版也有好几种位宽。
+
+**同一个模型里哪些权重要多给几个 bit？**
+
+- [Qwen4-35B-A3B-M](https://huggingface.co/trymirai/Qwen4-35B-A3B-M) 主要用 INT4，DeltaNet 的输入、输出投影用对称 INT8，视觉投影用 Hybrid INT8，Router 和 Shared Expert 的 Gate 保留 BF16。
+- [Qwen3.5-9B-M](https://huggingface.co/trymirai/Qwen3.5-9B-M) 和 [Dash](https://huggingface.co/trymirai/Qwen3.5-9B-Dash) 都把 Attention 的 K、V 对应的权重行存成 INT8。每张词表里有 2,496 行用 INT8，剩下 245,824 行分别用 INT4 和 2 bit。词表和 Tokenizer 一起重排，让相同位宽的行连续存放。
+- [Muse-Glimmer-1.5-30B-S](https://huggingface.co/trymirai/Muse-Glimmer-1.5-30B-S) 给高频 Token 的 Embedding 和输出层分 4 bit，其余 Embedding 用 2-bit D4 Lattice。[D4 的解码代码](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/lattice.py#L101-L114) 用一个字节查出 4 个值，所以编码平均占 2 bpw，再乘上每行和每组的 Scale。
+- [Qwen3.8-Flash-Next-S](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-experimental) 还单独给 n-gram Embedding 提供了 FP8 和 INT4 两个版本。INT4 版每行 160 个权重共用一个 Scale，两个版本的 Trellis 权重相同。[Qwen4-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 也把 n-gram Embedding 按行存成 4 bit。
+
+[Lalamo 的 I3S4](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/i3_s4.py#L89-L96) 还展示了怎么压缩 Scale。每个权重用 3 bit，解码为 $2q-7$。每 64 个权重再用一个 4-bit 索引查表，查到的系数乘上 Row Scale，得到这组权重的 Scale。仅凭模型卡里写了 3 bit，还不能确定某个输出层就用了 I3S4。
+
+**Uzu 怎么加载不同格式的 Expert？**
+
+看 [moe.rs](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L176-L259)，三条路径读的 Tensor 不一样。
+
+| 格式 | 加载时要读什么 |
+| --- | --- |
+| Mirai-M | 读取打包的 INT4 权重、BF16 Scale 和打包的 Zero Point。 |
+| Mirai-S 2.0 | 按 Expert 读取位宽和 Code Scale，算出编码占多少个 32-bit Word，再加载 Codes 和 FP16 Row Scale。 |
+| NVFP4 | 两个权重放在一个字节里，每 16 个权重共用一个 FP8 Scale，每个 Expert 还有一个 FP32 Global Scale。 |
+
+还有一个单独的例子。[parakeet-ultra-M](https://huggingface.co/trymirai/parakeet-ultra-M) 的语音编码器沿用了上游已经用 Gram-GPTQ 量化好的 4-bit 权重，Mirai 把它重新打包成 MLX 格式。这里能确认的是权重来源和打包方式。
+
+上面讲的是权重。[Uzu 的推测解码文章](https://trymirai.com/blog/speculative-decoding-in-uzu) 还介绍了 M5 上的动态 INT8 激活量化。推理时先对激活做分块 Hadamard Transform，再根据当前激活量化。这里的 8 bit 指激活精度，和模型文件里每个权重占几 bit 是两个问题。
+
+### Part 4. Trellis Quantization
+
+**第一个窗口的 bit 从哪里来？**
+
+| 编码方式 | 初始状态怎么存 | 对应实现 |
+| --- | --- | --- |
+| 按行连续编码 | 每行先写 16 bit，后面每步移入 $T$ bit，解码 2 个权重。下一行重新开始。 | [Qwen3.8-Flash-Next-S small](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental/blob/main/FORMAT.md) |
+| 按 Block 重启 | 以 V4 restart-64 为例，每 64 个权重为一组，每组单独存 16-bit 初始状态，每步解码 4 个权重。 | [d3-flash-S](https://huggingface.co/trymirai/d3-flash-S)、[Flint-S](https://huggingface.co/trymirai/Flint-S) |
+| Tail-biting | 每个 Tile 首尾相接，第一个窗口缺的 bit 从末尾取，不用另外存初始状态。 | [Qwen4-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)、[Muse-Glimmer-1.5-S](https://huggingface.co/trymirai/Muse-Glimmer-1.5-30B-S) |
+
+这也解释了为什么每步新增 8 bit、解码 4 个权重，实际占用可能超过 2 bpw。看 [Lalamo 的 code_bytes](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L54-L81)，当 $T=8$ 时，V4 restart-64 一共走 16 步，第一步存 16 bit，剩下 15 步各存 8 bit。还没算对齐和 Scale，就已经是 $(16+15\times8)/64=2.125$ bpw。
+
+[d3-flash-S](https://huggingface.co/trymirai/d3-flash-S) 还用了 V2 k3。[Flint-S](https://huggingface.co/trymirai/Flint-S) 的独立解码器支持连续的 V2 k3、k4 和重启式 V4。这里 V 表示一步解码几个权重，k 表示每个权重对应的转移位数。Flint-S 发布的是独立打包格式。另一个 [Strata 版本](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-strata-experimental) 把 Qwen3.8 的 Expert 按 32 行一组打包，方便按需读取。这些格式可以拿来比较，不能直接当作 Uzu 的加载格式。
+
+**离线量化时怎么找到这串编码？**
+
+[QTIP 论文](https://arxiv.org/abs/2406.11235) 和[参考实现](https://github.com/Cornell-RelaxML/qtip/blob/e90c6688c8dfae326a3a81b5eb032db7c6680ec0/lib/codebook/bitshift.py#L204-L259) 用 Viterbi 搜索。相邻窗口共用一部分 bit，所以当前窗口选什么，会限制下一个窗口能选什么。假设两条路径走到了同一个状态，它们后面能选的路径完全相同，只需要保留累计误差小的那条。
+
+用 $C_t(s)$ 表示第 $t$ 步走到状态 $s$ 的最小累计误差，$w_t$ 是这一组要量化的权重。
+
+$$
+C_t(s)=\lVert w_t-\operatorname{Decode}(s)\rVert_2^2+\min_{p\to s}C_{t-1}(p)
+$$
+
+每一步记下选中的前驱状态，最后从误差最小的终点往回走，就得到了整条路径。
+
+首尾还要共用 bit 怎么办？[QTIP 的 quantize](https://github.com/Cornell-RelaxML/qtip/blob/e90c6688c8dfae326a3a81b5eb032db7c6680ec0/lib/codebook/bitshift.py#L283-L290) 先把序列循环移动约半段，跑一次搜索，从中间状态取出首尾要共用的 bit。再把序列放回原来的顺序，带着这个约束重新搜索。这样可以得到首尾相接的路径。Mirai 的模型文件能验证首尾是否相接，无法据此确定它也跑了这两次搜索。
+
+**回到 Qwen4 的 Tail-biting Trellis**
 
 Qwen4-35B-A3B-S 的每个 Tile 有 $16\times16=256$ 个权重。Uzu 每次解码 **4 个权重**，所以解码一个 Tile 需要 64 步。
 
@@ -389,9 +587,11 @@ $$
 
 窗口大小也和 `coarse_bits` 有关。`coarse_bits` 不超过 6 时窗口是 24 bit，其余情况是 32 bit，所以上表里只有 3.5 bpw 用的是 24-bit 窗口。
 
-### Part 3. Computed Codebook
+### Part 5. Computed Codebook
 
-那窗口里的这些 bit 具体怎么变成 4 个权重？
+[Qwen3.8-Flash-Next-S 的格式说明](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental/blob/main/FORMAT.md) 里，16-bit 状态先经过整数哈希，再取结果的低两个字节，分别计算两个 Level。减掉各自的均值、除以 RMS，再乘上 Row Scale，就得到了两个权重。这个格式按行存起始状态，bit 顺序也和 [Lalamo 的 QTIP Gaussian](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L54-L95) 不同。
+
+Qwen4 每个窗口解码 4 个权重。窗口里的这些 bit 具体怎么变成 4 个权重？
 
 这里直接取 Qwen4-35B-A3B-S 第 0 层 Expert 0 的 Gate + Up 的第一个 Tile，按照 [Uzu 的 CPU 解码代码](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/cpu/kernel/trellis_tail_biting.rs#L8-L105) 走一遍。
 
@@ -427,11 +627,28 @@ $$
 
 如果 `fine_bits` 大于 0，解码时还要把每个权重的 Fine Bits 和窗口算出的结果合并。具体实现见 [Metal Kernel 里的 refine 和 levels](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/metal/kernel/common/trellis_tail_biting.h#L30-L63)。
 
-### Part 4. Quantization-aware Distillation
+### Part 6. Quantization-aware Distillation
 
-[Qwen4-35B-A3B-S 的模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 还提到，做完 Post-Training Quantization（PTQ）后，又做了一轮 Quantization-aware Distillation，让量化模型的输出进一步接近 Teacher 的输出。具体的蒸馏目标和更新了哪些参数，模型卡里没有展开。
+量化之后，模型的输出会和原始模型有偏差。把相同的输入交给 Teacher 和量化模型，用 Teacher 的输出指导量化模型继续训练，这一步就是量化感知蒸馏。
 
-Uzu 公开了权重解码代码，[Lalamo](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L97-L108) 中的 `QTIP Gaussian` 也只支持加载已有的量化参数。仅凭这些代码，无法确认 Qwen4-35B-A3B-S 在离线量化时是否使用了基于 Hessian 的 LDLQ 误差反馈。
+**编码已经定了，还能训练什么？**
+
+看前面的解码公式。即使 Trellis Codes 全部冻结，改变 Row Scale 也会改变这一行重建出来的权重。不同版本选择更新的参数不一样。
+
+| 模型或版本 | 量化后做了什么 |
+| --- | --- |
+| [d3-flash-M](https://huggingface.co/trymirai/d3-flash-M) | 只做 PTQ，没有额外训练。 |
+| [Qwen3.5-9B-S](https://huggingface.co/trymirai/Qwen3.5-9B-S) | 蒸馏时调整 Scale。 |
+| [Qwen3.8-Flash-Next-S small](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental) | 用 BF16 Teacher 的输出训练，冻结 Codes，更新 Row Scale 和 Norm。 |
+| [d3-flash-S](https://huggingface.co/trymirai/d3-flash-S) | 对齐 Teacher 的候选答案分布，更新每行的缩放系数、Norm 和 FP32 决策头。 |
+| [Mirai 最初的 Qwen3.5 M/L 方案](https://trymirai.com/blog/quantization) | 用 Teacher 生成的序列做蒸馏。用直通估计器传递舍入操作的梯度，Muon 更新权重，AdamW 更新每组的 Scale 和 Zero Point。 |
+| [Uzu 推测解码文章里的 M/L 方案](https://trymirai.com/blog/speculative-decoding-in-uzu) | 校准和蒸馏用 OpenHermes-2.5 的不同子集，只更新每组的 Scale 和 Zero Point。 |
+| [Qwen3.8-27B-S](https://huggingface.co/trymirai/Qwen3.8-27B-S)、[6 GiB](https://huggingface.co/trymirai/Qwen3.8-27B-S-6GiB)、[XS](https://huggingface.co/trymirai/Qwen3.8-27B-XS) | S 有一轮用模型自己生成的 Agent 对话。6 GiB 和 XS 做了两轮蒸馏，XS 还在长对话上单独训练 Row Scale 和 Norm Scale。 |
+| [Qwen4-35B-A3B-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)、[Muse-Glimmer-1.5-30B-S](https://huggingface.co/trymirai/Muse-Glimmer-1.5-30B-S) | 确认 PTQ 后做了蒸馏，模型卡没有列出 Loss 和更新的参数。 |
+
+同一个系列的训练方式也会随版本变化。上面两篇文章分别描述了发布时的训练方法，具体到一个 Checkpoint 还得看对应版本的模型卡。
+
+还有一些版本只披露了 Quantization-aware Training（QAT）。[Qwen3.5-9B-Dash](https://huggingface.co/trymirai/Qwen3.5-9B-Dash) 发布的是第 4,000 步的权重，[Qwen3.5-9B-M](https://huggingface.co/trymirai/Qwen3.5-9B-M) 训练了 12,500 步。QAT 说明训练时考虑了量化带来的误差，是否用 Teacher 做蒸馏还要看训练目标。
 
 # Appendix
 
