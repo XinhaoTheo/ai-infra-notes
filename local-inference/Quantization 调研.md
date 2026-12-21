@@ -227,6 +227,161 @@ Target Weights → Candidate Codes → Trellis Search → Selected Path → Pack
 | Trellis Search | 联合优化多个权重的编码选择，降低累计量化误差 |
 | Tail-biting | 首尾循环复用编码，避免额外存储初始状态 |
 
+# Uzu
+
+Uzu 是推理引擎，其背后的 Mirai Labs 有两套值得关注的量化方案。
+
+| 量化方案 | Mirai-M | Mirai-S |
+|---|---|---|
+|Quantization|Affine UINT4|Trellis Quantization|
+|Hadamard Transform|H32|H128（Small 2.0）|
+|Mixed Bit-width Expert|固定 4 bit 路径|支持|
+|主要目标|高效的 4-bit 推理|极低比特模型压缩|
+
+下面主要看 Mirai-S。
+
+## 1. Uzu 如何判断 Expert 的重要性？
+
+Mirai 在两个模型的量化过程中用了不同的指标。
+
+**Routing Weight**
+
+[Qwen3.8-Flash-Next-S-small-experimental](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental/blob/main/README.md) 用了 2800 万个 Token 做 Calibration，根据每个 Expert 分到的 Routing Weight 占比来分配位宽。
+
+用 $r_{t,e}$ 表示 Token $t$ 对 Expert $e$ 的路由权重，没选中时记为 0。按照模型卡的描述，同一层里 Expert $e$ 的 Routing Weight 占比可以写成
+
+$$
+I_e=\frac{\sum_t r_{t,e}}{\sum_t\sum_j r_{t,j}}
+$$
+
+前面 Sushi 在 Mistral 5 上计算 Fisher Proxy 时，还考虑了 Expert 实际输出的能量。这里把每个 Expert 在校准数据集上分到的路由权重累加起来，就可以算出它的占比。
+
+**KL Divergence**
+
+到了 [Qwen4-35B-A3B-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)，Mirai Small 2.0 根据在完整量化模型上测得的 KL Divergence，决定每个 Expert 的位宽。
+
+假设 $P$ 和 $Q$ 分别是原始模型和量化模型对下一个 Token 的预测分布，可以用 KL Divergence 衡量这两个分布的差异。
+
+$$
+D_{\mathrm{KL}}(P\Vert Q)=\sum_i P(i)\log\frac{P(i)}{Q(i)}
+$$
+
+可以这样理解，其他权重保持不变时，单独提高某个 Expert 的位宽，KL 降得越多，收益就越大。模型卡没有说明具体怎么测每个 Expert 的收益，以及怎么在给定预算下搜索位宽组合。
+
+## 2. 如何在给定内存预算下分配 Bit-width？
+
+我们可以从[量化后的模型文件](https://huggingface.co/trymirai/Qwen4-35B-A3B-S/tree/42cf100570e3d441ae929d049b3061fcb7f9e9bd)里反推出每个 Expert 实际分到了多少 bit。
+
+Qwen4-35B-A3B-S 有 40 层，每层有 256 个 Routed Experts。Uzu 把 Gate 和 Up 合并在 `up_projection` 里，Down 单独存放。两个 Projection 的 Metadata 里各有一个长度为 256 的 `bits_per_weight` 数组，下标就是这一层的 Expert ID。
+
+源码见 [moe.rs 第 202–235 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L202-L235) 和 [第 287–301 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301)。
+
+统计这 10,240 个 Expert，得到下面的位宽分布。
+
+| Bit-width | Gate + Up 的 Expert 数量 | Down 的 Expert 数量 |
+| --- | ---: | ---: |
+| 2 bit | 7,272 | 2,990 |
+| 2.5 bit | 2,460 | 4,779 |
+| 3 bit | 412 | 1,916 |
+| 3.5 bit | 90 | 515 |
+| 4 bit | 6 | 38 |
+| 5 bit | 0 | 2 |
+| **平均位宽** | **2.175 bpw** | **2.504 bpw** |
+
+**同一个 Expert 的 Gate + Up 和 Down 也可以分到不同的位宽。** 其中有 5,994 个 Expert 的 Down 位宽更高，4,216 个两边相同，只有 30 个的 Gate + Up 位宽更高。
+
+再来看不同层之间的位宽分配。
+
+![Qwen4-35B-A3B-S 的 40 层 Routed Experts 位宽，蓝线为 Gate + Up，橙线为 Down，绿线为按参数量加权后的平均值。](pics/uzu-qwen4-35b-a3b-s-layers.svg)
+
+蓝线是 Gate + Up 的平均位宽，橙线是 Down 的平均位宽，绿线是按参数量加权后的结果。前面 Hy4-Flash 的 2.25 bpw 版本每层都按相同的比例分档。这里第 0 层平均只有 2.006 bpw，第 20 层则达到了 2.773 bpw。
+
+为什么要加权？这个模型里，Gate 和 Up 各有 $512\times 2048$ 个权重，Down 有 $2048\times 512$ 个权重。Gate 和 Up 合并后，参数量是 Down 的两倍，所以整个模型的 Routed Experts 平均位宽为
+
+$$
+\mathrm{BPW}=\frac{2\times 2.1747+2.5039}{3}\approx 2.2844
+$$
+
+按模型文件里各个 Tensor 的实际大小计算，Routed Experts 的 Trellis Codes 占 9.198 GB。加上每行的 Scale 和 Hadamard 变换用到的符号位，一共占 9.268 GB，折合 **2.302 bpw**。
+
+## 3. 给定 Bit-width 后，Uzu 怎么真正量化权重？
+
+Uzu 公开了加载和解码权重的代码。下面从解码过程反推 Mirai Small 2.0 怎么表示这些权重。
+
+### Step 1. Hadamard Transform
+
+和前面的 Sushi 类似，Mirai Small 2.0 也在输入和输出两个方向做 128 维的 Hadamard Transform，配合随机符号翻转，降低 Outlier 对量化的影响。
+
+在模型文件里可以找到 `input_signs` 和 `output_signs`。看 [moe.rs 第 334–354 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L334-L354) 可以发现，同一层的 Routed Experts 在 Gate + Up 的输入侧共用一组符号，因此同一个 Token 路由到多个 Expert 时，这一步变换的结果可以复用。
+
+### Step 2. Tail-biting Trellis Quantization
+
+前面 Sushi 的 PAIR1 每次解码两个权重，Mirai Small 2.0 每次解码 **4 个权重**。同样是一个 $16\times16$ 的 Tile，Sushi 需要 128 步，Mirai Small 2.0 需要 64 步。
+
+具体怎么做到不同位宽的？看 [matmul_b.rs 第 230–283 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/common/kernel/matmul/matmul_b.rs#L230-L283)，每一种位宽都对应两个参数。
+
+- `coarse_bits` 是每次窗口移动时新增的 bit 数，4 个权重共用。
+- `fine_bits` 是每个权重额外分到的 bit 数，用来进一步调整解码值。
+
+所以平均每个权重占用的 bit 数为
+
+$$
+\mathrm{BPW}=\frac{\text{coarse bits}}{4}+\text{fine bits}
+$$
+
+| 平均位宽 | 每步新增的 Coarse Bits | 每个权重的 Fine Bits | 每步总共新增的 bit 数 |
+| --- | ---: | ---: | ---: |
+| 2 bpw | 8 | 0 | 8 |
+| 2.5 bpw | 10 | 0 | 10 |
+| 3 bpw | 12 | 0 | 12 |
+| 3.5 bpw | 6 | 2 | 14 |
+| 4 bpw | 8 | 2 | 16 |
+| 5 bpw | 8 | 3 | 20 |
+
+### Step 3. Computed Codebook
+
+那窗口里的这些 bit 具体怎么变成 4 个权重？
+
+这里直接取 Qwen4-35B-A3B-S 第 0 层 Expert 0 的 Gate + Up 的第一个 Tile，按照 [Uzu 的 CPU 解码代码](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/cpu/kernel/trellis_tail_biting.rs#L8-L105) 走一遍。
+
+这个 Tile 使用 2 bpw，窗口大小为 32 bit。下面是前两个窗口，每两个十六进制字符表示 8 bit。
+
+![两个连续的 32-bit 窗口共用 9F 38 B9 三个字节。窗口右移 8 bit，移出 5D，读入 D3。](pics/uzu-sliding-window.svg)
+
+每次复用 24 bit，新增 8 bit，解码出 4 个权重。第一个窗口要复用的 24 bit 从哪里来？和 Sushi 一样，这里使用 Tail-biting Trellis，直接从当前 Tile 编码序列的末尾取。
+
+对于 `fine_bits = 0` 的情况，核心代码是
+
+```rust
+let h = state.wrapping_mul(HASH[phase]);
+return (h & 0x87878787).wrapping_mul(0x11).wrapping_add(h).to_le_bytes();
+```
+
+`state` 就是当前 32-bit 窗口的值。经过整数乘法和位运算后，把结果拆成 4 个 8-bit 整数。第一个窗口 `0x5D9F38B9` 对应的结果是 `[182, 152, 134, 26]`。
+
+接下来减去 Center，再乘上当前矩阵的 Code Scale 和当前行的 Row Scale，就能重建 Hadamard 变换后的权重。
+
+$$
+\hat w_i=(q_i-\mathrm{Center})\times S_{\mathrm{code}}\times S_{\mathrm{row}}
+$$
+
+这里 $\mathrm{Center}=32347/256$， $S_{\mathrm{code}}\approx 0.01878815$， $S_{\mathrm{row}}=0.02734375$。前两个窗口的解码结果如下。
+
+| Window | 4 个整数 | 重建后的 4 个权重 |
+| --- | --- | --- |
+| 0 | `[182, 152, 134, 26]` | `[0.02859, 0.01317, 0.00393, -0.05156]` |
+| 1 | `[134, 157, 238, 155]` | `[0.00393, 0.01574, 0.05736, 0.01472]` |
+
+如果 `fine_bits` 大于 0，解码时还要把每个权重的 Fine Bits 和窗口算出的结果合并。具体实现见 [Metal Kernel 里的 refine 和 levels](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/metal/kernel/common/trellis_tail_biting.h#L30-L63)。
+
+### Step 4. Quantization-aware Distillation
+
+[Qwen4-35B-A3B-S 的模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 还提到，做完 Post-Training Quantization（PTQ）后，又做了一轮 Quantization-aware Distillation，让量化模型的输出进一步接近 Teacher 的输出。具体的蒸馏目标和更新了哪些参数，模型卡里没有展开。
+
+最后还有一个问题，Uzu 在搜索 Trellis 编码时，有没有像 Sushi 一样使用 Hessian 做 LDLQ Error Feedback？
+
+同一套解码方式可以搭配不同的编码算法。Mirai 的配套项目 [Lalamo](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L97-L108) 里，`QTIP Gaussian` 的 `compress()` 也只注明支持加载已有参数。仅凭这部分公开代码，还不能确定 Mirai Small 2.0 是否使用了 LDLQ。
+
 # Appendix
 
 ## 为什么 Hessian 是 $X^\top X$？
