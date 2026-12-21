@@ -288,13 +288,15 @@ Qwen4-35B-A3B-S 有 40 层，每层有 256 个 Routed Experts。Uzu 把 Gate 和
 | 5 bit | 0 | 2 |
 | **平均位宽** | **2.175 bpw** | **2.504 bpw** |
 
+![Gate + Up 有 71% 的 Expert 是 2 bit，24% 是 2.5 bit；Down 有 29% 是 2 bit，47% 是 2.5 bit，19% 是 3 bit。](pics/uzu-bit-distribution.svg)
+
 **同一个 Expert 的 Gate + Up 和 Down 也可以分到不同的位宽。** 其中有 5,994 个 Expert 的 Down 位宽更高，4,216 个两边相同，只有 30 个的 Gate + Up 位宽更高。
 
 再来看不同层之间的位宽分配。
 
-![Qwen4-35B-A3B-S 的 40 层 Routed Experts 位宽，蓝线为 Gate + Up，橙线为 Down，绿线为按参数量加权后的平均值。](pics/uzu-qwen4-35b-a3b-s-layers.svg)
+![Qwen4-35B-A3B-S 的 40 层 Routed Experts 位宽，蓝线为 Gate + Up，橙线为 Down，黑线为按参数量加权后的平均值。](pics/uzu-qwen4-35b-a3b-s-layers.svg)
 
-蓝线是 Gate + Up 的平均位宽，橙线是 Down 的平均位宽，绿线是按参数量加权后的结果。前面 Hy4-Flash 的 2.25 bpw 版本每层都按相同的比例分档。这里第 0 层平均只有 2.006 bpw，第 20 层则达到了 2.773 bpw。
+蓝线是 Gate + Up 的平均位宽，橙线是 Down 的平均位宽，黑线是按参数量加权后的结果。前面 Hy4-Flash 的 2.25 bpw 版本每层都按相同的比例分档。这里第 0 层平均只有 2.006 bpw，第 20 层则达到了 2.773 bpw。
 
 为什么要加权？这个模型里，Gate 和 Up 各有 $512\times 2048$ 个权重，Down 有 $2048\times 512$ 个权重。Gate 和 Up 合并后，参数量是 Down 的两倍，所以整个模型的 Routed Experts 平均位宽为
 
@@ -338,17 +340,21 @@ $$
 | 4 bpw | 8 | 2 | 16 |
 | 5 bpw | 8 | 3 | 20 |
 
+![每一步解码 4 个权重。Coarse Bits 移入窗口，由 4 个权重共用；Fine Bits 每个权重各有一份，不进入窗口。](pics/uzu-coarse-fine-bits.svg)
+
+窗口大小也和 `coarse_bits` 有关。`coarse_bits` 不超过 6 时窗口是 24 bit，其余情况是 32 bit，所以上表里只有 3.5 bpw 用的是 24-bit 窗口。
+
 ### Step 3. Computed Codebook
 
 那窗口里的这些 bit 具体怎么变成 4 个权重？
 
 这里直接取 Qwen4-35B-A3B-S 第 0 层 Expert 0 的 Gate + Up 的第一个 Tile，按照 [Uzu 的 CPU 解码代码](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/cpu/kernel/trellis_tail_biting.rs#L8-L105) 走一遍。
 
-这个 Tile 使用 2 bpw，窗口大小为 32 bit。下面是前两个窗口，每两个十六进制字符表示 8 bit。
+这个 Tile 使用 2 bpw，窗口大小为 32 bit。下面是前三个窗口，每两个十六进制字符表示 8 bit。
 
-![两个连续的 32-bit 窗口共用 9F 38 B9 三个字节。窗口右移 8 bit，移出 5D，读入 D3。](pics/uzu-sliding-window.svg)
+![Tile 编码以 B9 D3 1D 开头，以 5D 9F 38 结尾。Window 0 由末尾的 5D 9F 38 和开头的 B9 组成，之后窗口每次右移 8 bit，依次读入 D3 和 1D。](pics/uzu-sliding-window.svg)
 
-每次复用 24 bit，新增 8 bit，解码出 4 个权重。第一个窗口要复用的 24 bit 从哪里来？和 Sushi 一样，这里使用 Tail-biting Trellis，直接从当前 Tile 编码序列的末尾取。
+每次复用 24 bit，新增 8 bit，解码出 4 个权重。第一个窗口要复用的 24 bit 从哪里来？和 Sushi 一样，这里使用 Tail-biting Trellis，直接从当前 Tile 编码序列的末尾取，也就是图中的 `5D 9F 38`。
 
 对于 `fine_bits = 0` 的情况，核心代码是
 
@@ -366,6 +372,8 @@ $$
 $$
 
 这里 $\mathrm{Center}=32347/256$， $S_{\mathrm{code}}\approx 0.01878815$， $S_{\mathrm{row}}=0.02734375$。前两个窗口的解码结果如下。
+
+![Window 0 的 5D9F38B9 经过整数哈希得到 182、152、134、26，减去 Center 再乘两个 Scale，得到 4 个重建权重。](pics/uzu-decode.svg)
 
 | Window | 4 个整数 | 重建后的 4 个权重 |
 | --- | --- | --- |
