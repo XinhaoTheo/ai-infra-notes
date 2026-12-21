@@ -281,11 +281,15 @@ Gate 和 Up 合并在 `up_projection` 里，Down 单独存放。两个 Projectio
 
 有 5,994 个 Expert 的 Down 位宽更高，4,216 个两边相同。Gate + Up 位宽更高的只有 30 个，**这 30 个全部集中在第 36 层**（层号从 0 开始）。
 
+![Gate + Up 与 Down 的位宽组合矩阵。5,994 个 Expert 的 Down 更高，4,216 个两边相同，30 个的 Gate + Up 更高且全部在第 36 层。](pics/uzu-bit-pairs.svg)
+
 **再看同一层里不同 Expert 之间的关系。**
 
 在同一层里，Gate + Up 位宽更高的 Expert，Down 位宽会不会反而更低？
 
 把每层的 256 个 Expert 两两比较，40 层一共比较了 1,305,600 对，没有发现一次这样的情况。仅凭这一点还不能确定两个 Projection 是否共用了同一份 Expert 重要性排名。
+
+![第 20 层的位宽组合排成一条阶梯，从一个组合到另一个组合只会往右或往上，不会出现一个位宽升高、另一个降低。](pics/uzu-bit-order.svg)
 
 **最后看不同层之间的位宽分配。**
 
