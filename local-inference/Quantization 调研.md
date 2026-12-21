@@ -1,3 +1,15 @@
+# Summary
+
+给定内存预算，怎么决定每个 Expert 分到多少 bit？位宽定下来之后，怎么用这些 bit 表示原始权重？
+
+1. **Sushi** 开源了离线量化工具 Bento。以 Mistral 5 为例，Calibration 时根据路由权重和 Expert 的输出计算 Fisher Proxy，再看每多用一单位存储空间能减少多少误差，优先给收益高的 Expert 提升位宽。
+
+   真正量化权重时，STQ 用校准时收集的激活值估计 Hessian，对权重和 Hessian 做相应的 Hadamard Transform。每个 Block 先用 Trellis Search 找到误差较小的编码，再由 LDLQ 根据变换后的 Hessian，把这个 Block 的量化误差补偿到后续 Block。最后把选出的编码打包成 Bitstream。
+
+2. **Uzu** 这部分以 Qwen4-35B-A3B-S 为例。Mirai 没有公开这个模型完整的离线量化 Pipeline。根据模型卡，Qwen3.8-Flash-Next-S 实验版按每个 Expert 分到的 Routing Weight 占比分配位宽，Qwen4-35B-A3B-S 则根据在完整量化模型上测得的 KL Divergence 分配位宽。
+
+   从 Qwen4 的模型文件和 Uzu 的解码代码里，可以看到每个 Expert 实际分到了多少 bit、Hadamard Transform 怎么做，以及怎么通过 Computed Codebook 把 Tail-biting Trellis 的编码还原成权重。模型卡还提到量化后做了 Quantization-aware Distillation。至于离线量化时怎么搜索编码、有没有用 LDLQ 做误差补偿，还需要进一步调研。
+
 # Sushi
 
 Bento 是 Sushi 的离线量化工具，STQ（Sushi Trellis Quant）是它使用的量化算法。
@@ -238,6 +250,20 @@ Target Weights → Candidate Codes → Trellis Search → Selected Path → Pack
 | 每个 Token 在每层选中的 Routed Experts 数量 | 8 |
 | 权重量化方式 | Tail-biting Trellis Quantization |
 | Hadamard Block | H128 |
+
+从模型文件里能读出每个 Expert 分到了多少 bit，从 Uzu 的解码代码里能看出这些 bit 怎么还原成权重。但为什么给这个 Expert 分这么多 bit，量化时又是怎么找到这串编码的？Mirai 还没有公开完整的离线量化 Pipeline。
+
+| 模块 | 目前能确认什么 | 源码或依据 |
+| --- | --- | --- |
+| Hadamard / Incoherence Transform | Qwen4 使用 H128。Lalamo 里可以看到输入和输出两个方向的随机符号翻转和 Hadamard Transform。 | [incoherence.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/incoherence.py#L191-L202)、[moe.rs](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L83-L100) |
+| YAQA 误差补偿 | Lalamo 对 Fisher 矩阵做分块 LDL 分解，用得到的系数和量化残差计算补偿量。Qwen4 是否用了 YAQA 还无法确认。 | [yaqa.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/utils/yaqa.py#L105-L142) |
+| Trellis 数据格式 | Uzu 给出了每种位宽对应的 `coarse_bits` 和 `fine_bits`，可以算出每个 Tile 占多少空间。 | [matmul_b.rs](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/common/kernel/matmul/matmul_b.rs#L229-L283) |
+| Mixed Bit-width Expert 加载 | Gate + Up 和 Down 分开加载。Uzu 从 `bits_per_weight` 里读取每个 Expert 已经分到的位宽。 | [读取位宽](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L202-L235)、[加载两个 Projection](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301) |
+| Trellis 解码 | 可以看到窗口怎么首尾相接、每次怎么解码出 4 个值，以及怎么用 Scale 还原权重。 | [CPU](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/cpu/kernel/trellis_tail_biting.rs#L9-L105)、[Metal](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/backends/metal/kernel/common/trellis_tail_biting.h#L30-L63) |
+| Expert KL 敏感度评估 | 模型卡提到在完整量化模型上测 KL。未找到单独评估某个 Expert 在不同位宽下对 KL 影响的代码。 | [Qwen4 模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) |
+| Expert 位宽分配 | 模型文件给出了分配结果。未找到在内存预算下根据 KL 选择位宽组合的代码。 | [Qwen4 模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)、[模型文件](https://huggingface.co/trymirai/Qwen4-35B-A3B-S/tree/42cf100570e3d441ae929d049b3061fcb7f9e9bd) |
+| Mirai-S Trellis 编码搜索 | 未找到从原始权重搜索 Tail-biting Trellis 编码的实现。Lalamo 里的 `QTIP Gaussian` 只支持加载已有的量化参数。 | [qtip_gaussian.py](https://github.com/trymirai/lalamo/blob/a8b3307ec0f2e3ed1e36a7f244f12de93b423714/lalamo/compressed/qtip_gaussian.py#L97-L108) |
+| Quantization-aware Distillation | 模型卡确认 PTQ 后做了蒸馏。未找到训练代码，无法确认用了什么 Loss、更新了哪些参数。 | [Qwen4 模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) |
 
 ## 1. Uzu 如何判断 Expert 的重要性？
 
