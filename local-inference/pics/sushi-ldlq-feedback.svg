@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="498" viewBox="0 0 820 498" role="img">
+<title>LDLQ 如何用校准数据修正 Trellis 的量化目标</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",Arial,sans-serif}.mono{font-family:"SFMono-Regular",Menlo,Consolas,monospace}</style>
+<defs>
+<marker id="a63798c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#63798c"/></marker>
+<marker id="a245995" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#245995"/></marker>
+<marker id="a086b52" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#086b52"/></marker>
+<marker id="a984819" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#984819"/></marker>
+</defs>
+<rect x="0.5" y="0.5" width="819" height="497" rx="12" fill="#fff" stroke="#d8dee4"/>
+<rect x="24" y="22" width="336" height="58" rx="10" fill="#eff6ff" stroke="#9dbfe1" stroke-width="1.35"/>
+<text x="192" y="57.1" font-size="18" fill="#245995" font-weight="650" text-anchor="middle">原始权重 W</text>
+<rect x="460" y="22" width="336" height="58" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="628" y="57.1" font-size="18" fill="#192f44" font-weight="650" text-anchor="middle">校准输入 X</text>
+<path d="M192 80V113" fill="none" stroke="#245995" stroke-width="2" stroke-linejoin="round" marker-end="url(#a245995)"/>
+<path d="M628 80V113" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="24" y="115" width="336" height="74" rx="10" fill="#eff6ff" stroke="#9dbfe1" stroke-width="1.35"/>
+<text x="192" y="146.1" font-size="18" fill="#245995" font-weight="650" text-anchor="middle">对权重做 Hadamard 变换</text>
+<text x="192" y="171.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">得到变换后的权重 W′</text>
+<rect x="460" y="115" width="336" height="74" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="628" y="145.8" font-size="17" fill="#192f44" font-weight="650" text-anchor="middle">计算 H = XᵀX 并变换坐标系</text>
+<text x="628" y="171.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">对变换后的 Hessian 做 LDL 分解</text>
+<path d="M192 189V243" fill="none" stroke="#245995" stroke-width="2" stroke-linejoin="round" marker-end="url(#a245995)"/>
+<text x="211" y="221.1" font-size="15" fill="#245995" font-weight="600" text-anchor="start">取出当前块</text>
+<path d="M628 189V217H372V243" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<text x="483" y="209.1" font-size="15" fill="#475d73" font-weight="600" text-anchor="middle">反馈系数 L</text>
+<rect x="100" y="245" width="328" height="80" rx="10" fill="#eff6ff" stroke="#9dbfe1" stroke-width="1.35"/>
+<text x="264" y="278.8" font-size="17" fill="#245995" font-weight="650" text-anchor="middle">LDLQ 修正当前块的量化目标</text>
+<text x="264" y="304.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">当前块的权重 + 已量化块的误差补偿</text>
+<path d="M428 285H490" fill="none" stroke="#245995" stroke-width="2" stroke-linejoin="round" marker-end="url(#a245995)"/>
+<rect x="492" y="245" width="304" height="80" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="644" y="279.1" font-size="18" fill="#086b52" font-weight="650" text-anchor="middle">Trellis Quantization</text>
+<text x="644" y="304.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">每个 16 × 16 Tile 搜索一条编码路径</text>
+<path d="M562 325V363H350V398" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<text x="445" y="354.1" font-size="15" fill="#086b52" font-weight="600" text-anchor="middle">重建权重</text>
+<path d="M704 325V398" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<text x="740" y="366.1" font-size="15" fill="#086b52" font-weight="600" text-anchor="middle">码值</text>
+<rect x="100" y="400" width="328" height="74" rx="10" fill="#fff6e9" stroke="#ebc095" stroke-width="1.35"/>
+<text x="264" y="430.8" font-size="17" fill="#984819" font-weight="650" text-anchor="middle">计算当前块的量化误差</text>
+<text x="264" y="456.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">当前块的 W′ − 重建权重</text>
+<rect x="492" y="400" width="304" height="74" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="644" y="443.1" font-size="18" fill="#086b52" font-weight="650" text-anchor="middle">保存低比特编码</text>
+<path d="M100 437H44V285H98" fill="none" stroke="#984819" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#a984819)"/>
+<text x="63" y="352.1" font-size="15" fill="#984819" font-weight="600" text-anchor="start">反馈给下一个块</text>
+</svg>

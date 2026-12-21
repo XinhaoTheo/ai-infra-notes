@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="370" viewBox="0 0 820 370" role="img">
+<title>Mistral 5 的 Expert 位宽分配</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",Arial,sans-serif}.mono{font-family:"SFMono-Regular",Menlo,Consolas,monospace}</style>
+<defs>
+<marker id="a63798c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#63798c"/></marker>
+<marker id="a245995" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#245995"/></marker>
+<marker id="a086b52" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#086b52"/></marker>
+<marker id="a984819" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#984819"/></marker>
+</defs>
+<rect x="0.5" y="0.5" width="819" height="369" rx="12" fill="#fff" stroke="#d8dee4"/>
+<rect x="24" y="24" width="218" height="76" rx="10" fill="#eff6ff" stroke="#9dbfe1" stroke-width="1.35"/>
+<text x="133" y="56.1" font-size="18" fill="#245995" font-weight="650" text-anchor="middle">收集 Fisher Proxy</text>
+<text x="133" y="81.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">每个 Expert 一个分数</text>
+<rect x="291" y="24" width="228" height="76" rx="10" fill="#eff6ff" stroke="#9dbfe1" stroke-width="1.35"/>
+<text x="405" y="56.1" font-size="18" fill="#245995" font-weight="650" text-anchor="middle">分配初始位宽</text>
+<text x="405" y="81.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">按层限制最低档的数量</text>
+<rect x="568" y="24" width="228" height="76" rx="10" fill="#eff6ff" stroke="#9dbfe1" stroke-width="1.35"/>
+<text x="682" y="56.1" font-size="18" fill="#245995" font-weight="650" text-anchor="middle">计算升级收益</text>
+<text x="682" y="81.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">按 Score 从高到低排序</text>
+<path d="M242 62H289" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<path d="M519 62H566" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<path d="M682 100V168" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="568" y="170" width="228" height="76" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="682" y="214.1" font-size="18" fill="#192f44" font-weight="650" text-anchor="middle">还有候选升级吗？</text>
+<rect x="291" y="170" width="228" height="76" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="405" y="202.1" font-size="18" fill="#192f44" font-weight="650" text-anchor="middle">当前方案能升级吗？</text>
+<text x="405" y="227.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">检查位宽和剩余预算</text>
+<path d="M568 208H521" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<text x="544" y="198.1" font-size="15" fill="#475d73" font-weight="600" text-anchor="middle">有</text>
+<rect x="24" y="170" width="218" height="76" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="133" y="202.1" font-size="18" fill="#086b52" font-weight="650" text-anchor="middle">提升该 Expert 的位宽</text>
+<text x="133" y="227.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">扣除本次升级的开销</text>
+<path d="M291 208H244" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<text x="266" y="198.1" font-size="15" fill="#086b52" font-weight="600" text-anchor="middle">能</text>
+<path d="M133 170V134H627V168" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<text x="218" y="126.1" font-size="15" fill="#086b52" font-weight="600" text-anchor="middle">检查下一项</text>
+<path d="M405 246V282H536V228H566" fill="none" stroke="#984819" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#a984819)"/>
+<text x="470" y="306.1" font-size="15" fill="#984819" font-weight="600" text-anchor="middle">不能，跳过这一项</text>
+<rect x="568" y="294" width="228" height="54" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="682" y="327.1" font-size="18" fill="#086b52" font-weight="650" text-anchor="middle">输出混合位宽方案</text>
+<path d="M682 246V292" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<text x="713" y="274.1" font-size="15" fill="#475d73" font-weight="600" text-anchor="middle">没有</text>
+</svg>

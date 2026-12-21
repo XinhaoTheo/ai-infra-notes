@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="402" viewBox="0 0 820 402" role="img">
+<title>Trellis Search 候选路径与累计误差示例</title>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",Arial,sans-serif}.mono{font-family:"SFMono-Regular",Menlo,Consolas,monospace}</style>
+<defs>
+<marker id="a63798c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#63798c"/></marker>
+<marker id="a245995" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#245995"/></marker>
+<marker id="a086b52" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#086b52"/></marker>
+<marker id="a984819" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#984819"/></marker>
+</defs>
+<rect x="0.5" y="0.5" width="819" height="401" rx="12" fill="#fff" stroke="#d8dee4"/>
+<text x="78" y="37.4" font-size="16" fill="#475d73" font-weight="650" text-anchor="middle">起点</text>
+<text x="250" y="37.4" font-size="16" fill="#475d73" font-weight="650" text-anchor="middle">第 1 对 · 新增 4 bit</text>
+<text x="490" y="37.4" font-size="16" fill="#475d73" font-weight="650" text-anchor="middle">第 2 对 · 新增 5 bit</text>
+<text x="707" y="37.4" font-size="16" fill="#475d73" font-weight="650" text-anchor="middle">两步累计误差</text>
+<rect x="17" y="162" width="106" height="74" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="70" y="204.8" font-size="17" fill="#192f44" font-weight="650" text-anchor="middle">当前窗口</text>
+<rect x="177" y="90" width="146" height="64" rx="10" fill="#fff6e9" stroke="#ebc095" stroke-width="1.35"/>
+<text x="250" y="117.5" font-size="19" fill="#984819" font-weight="650" text-anchor="middle" class="mono">1010</text>
+<text x="250" y="140.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">误差 0.01</text>
+<rect x="177" y="246" width="146" height="64" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="250" y="273.5" font-size="19" fill="#086b52" font-weight="650" text-anchor="middle" class="mono">0110</text>
+<text x="250" y="296.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">误差 0.03</text>
+<path d="M123 199H149V122H175" fill="none" stroke="#984819" stroke-width="2" stroke-linejoin="round" marker-end="url(#a984819)"/>
+<path d="M123 199H149V278H175" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<path d="M323 122H368V83H415" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="417" y="51" width="146" height="64" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="490" y="78.5" font-size="19" fill="#192f44" font-weight="650" text-anchor="middle" class="mono">00111</text>
+<text x="490" y="101.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">误差 0.20</text>
+<path d="M563 83H622" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="624" y="57" width="166" height="52" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="707" y="89.1" font-size="18" fill="#192f44" font-weight="650" text-anchor="middle">0.21</text>
+<path d="M323 122H368V161H415" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="417" y="129" width="146" height="64" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="490" y="156.5" font-size="19" fill="#192f44" font-weight="650" text-anchor="middle" class="mono">10101</text>
+<text x="490" y="179.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">误差 0.15</text>
+<path d="M563 161H622" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="624" y="135" width="166" height="52" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="707" y="167.1" font-size="18" fill="#192f44" font-weight="650" text-anchor="middle">0.16</text>
+<path d="M323 278H368V239H415" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<rect x="417" y="207" width="146" height="64" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="490" y="234.5" font-size="19" fill="#086b52" font-weight="650" text-anchor="middle" class="mono">11001</text>
+<text x="490" y="257.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">误差 0.01</text>
+<path d="M563 239H622" fill="none" stroke="#086b52" stroke-width="2" stroke-linejoin="round" marker-end="url(#a086b52)"/>
+<rect x="624" y="213" width="166" height="52" rx="10" fill="#e9f8f1" stroke="#80c4ad" stroke-width="1.35"/>
+<text x="707" y="245.1" font-size="18" fill="#086b52" font-weight="650" text-anchor="middle">0.04  最低</text>
+<path d="M323 278H368V317H415" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="417" y="285" width="146" height="64" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="490" y="312.5" font-size="19" fill="#192f44" font-weight="650" text-anchor="middle" class="mono">00011</text>
+<text x="490" y="335.1" font-size="15" fill="#475d73" font-weight="500" text-anchor="middle">误差 0.08</text>
+<path d="M563 317H622" fill="none" stroke="#63798c" stroke-width="2" stroke-linejoin="round" marker-end="url(#a63798c)"/>
+<rect x="624" y="291" width="166" height="52" rx="10" fill="#f6f8fb" stroke="#c9d5df" stroke-width="1.35"/>
+<text x="707" y="323.1" font-size="18" fill="#192f44" font-weight="650" text-anchor="middle">0.11</text>
+<text x="410" y="378.4" font-size="16" fill="#475d73" font-weight="550" text-anchor="middle">第一步选 1010 的误差更小，先选 0110 再选 11001 的累计误差更小。</text>
+</svg>
