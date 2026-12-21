@@ -241,15 +241,33 @@ Target Weights → Candidate Codes → Trellis Search → Selected Path → Pack
 
 ## 1. Uzu 如何判断 Expert 的重要性？
 
+**Routing Weight**
+
+[Qwen3.8-Flash-Next-S-small-experimental](https://huggingface.co/trymirai/Qwen3.8-Flash-Next-S-small-experimental/blob/main/README.md) 用了 2800 万个 Token 做 Calibration，根据每个 Expert 分到的 Routing Weight 占比来分配位宽。
+
+用 $r_{t,e}$ 表示 Token $t$ 对 Expert $e$ 的路由权重，没选中时记为 0。按照模型卡的描述，同一层里 Expert $e$ 的 Routing Weight 占比可以写成
+
+$$
+I_e=\frac{\sum_t r_{t,e}}{\sum_t\sum_j r_{t,j}}
+$$
+
+把每个 Expert 在校准数据集上分到的路由权重累加起来，再除以这一层所有 Routed Experts 的路由权重之和。即使两个 Expert 被选中的次数一样，分到的路由权重占比也可能不同。
+
+前面 Sushi 在 Mistral 5 上计算 Fisher Proxy 时，还考虑了 Expert 实际输出的能量。这里统计的只是 Router 分给每个 Expert 的权重。
+
+同一个 Expert 的 Gate + Up 和 Down 可以分到不同的位宽，范围是 1.5 到 5 bit。模型卡没有说明怎么把这个占比换算成两个 Projection 各自的位宽。
+
 **KL Divergence**
 
-[模型卡](https://huggingface.co/trymirai/Qwen4-35B-A3B-S) 里提到，Mirai Small 2.0 根据在完整量化模型上测得的 KL Divergence，决定每个 Expert 的位宽。
+到了 [Qwen4-35B-A3B-S](https://huggingface.co/trymirai/Qwen4-35B-A3B-S)，Mirai Small 2.0 根据在完整量化模型上测得的 KL Divergence，决定每个 Expert 的位宽。
 
 假设 $P$ 和 $Q$ 分别是 BF16 原始模型和量化模型对下一个 Token 的预测分布，可以用 KL Divergence 衡量这两个分布的差异。
 
 $$
 D_{\mathrm{KL}}(P\Vert Q)=\sum_i P(i)\log\frac{P(i)}{Q(i)}
 $$
+
+这两个版本的区别在于，Qwen3.8 看的是 Router 给每个 Expert 分了多少权重，Qwen4 看的是量化后模型对下一个 Token 的预测分布变了多少。Qwen4 做推理时仍然要经过 Router，但模型卡没有说明分配位宽时是否也单独统计了 Routing Weight。
 
 Qwen4-35B-A3B-S 在 romakl 的 20 段对话上测得的 KL 为 0.1086，和 BF16 原始模型的 Top-1 一致率为 90.5%。这是整个模型的评测结果。具体到单个 Expert，怎么测出不同位宽对 KL 的影响，模型卡里没有展开。
 
