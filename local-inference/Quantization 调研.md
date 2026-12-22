@@ -26,8 +26,8 @@ Mirai 没有公开 Qwen4-35B-A3B-S 完整的离线量化流程。下面按阶段
 | 评估重要性 | Routing Weight、KL 消融 | 统计 Expert 分到的路由权重占比，或测量改变位宽后输出分布的变化。 |
 | 分配位宽 | 分层预算、按矩阵选档 | 按层划分预算，再给各个 Expert 的 Gate + Up 和 Down 分别选档。 |
 | 变换权重 | Hadamard、Kronecker Rotation | 通过旋转分散 Outlier，同层多个 Expert 可以复用输入变换。 |
-| 舍入与误差补偿 | RTN、Fisher 加权舍入、YAQA | 舍入时可按敏感度给误差加权。YAQA 可利用输入和输出两侧的统计量补偿误差。 |
 | 权重编码 | 分组量化、码本量化、Trellis | 分组共享 Scale，或用编码查表。Trellis 每 4 个权重共用 Coarse Bits，Fine Bits 单独分配。 |
+| 舍入与误差补偿 | RTN、Fisher 加权舍入、YAQA | 舍入时可按敏感度给误差加权。YAQA 可利用输入和输出两侧的统计量补偿误差。 |
 | 精度恢复 | QAT、Quantization-aware Distillation | 训练时模拟量化误差。蒸馏时对齐 Teacher 的输出，调整 Scale、Norm 或权重。 |
 | 推理解码 | Computed Codebook | 按 Expert 的位宽读取编码，用窗口状态和 Scale 重建 Trellis 权重。 |
 
@@ -294,21 +294,22 @@ $$
 
 ## 2. 如何在给定内存预算下分配 Bit-width？
 
-**分层预算（官方模型卡只公开了分配策略，没有公开完整的分配算法）**
+#### 分层预算（没有公开完整的分配算法）
 
-先定每层总预算，层内再给 Expert 的 Gate + Up 和 Down 分别选档。一种做法是第 12–23 层的预算增加 0.15 bpw，第 36–47 层减少 0.15 bpw。
+先定每层总预算，层内再给 Expert 的 Gate + Up 和 Down 分别选档。
+一种做法是第 12–23 层的预算增加 0.15 bpw，第 36–47 层减少 0.15 bpw。
 
-**按矩阵选档（官方模型卡只公开了分配策略，没有公开完整的分配算法）**
+#### 按矩阵选档（没有公开完整的分配算法）
 
 也可以限制权重文件总大小，每个矩阵从 1.5、1.75、2 bpw 里选，对应每 4 个权重新增 6、7、8 bit。初始状态和 Scale 另算。
 
-**从模型文件反推位宽分布**
+#### Mixed Precision
 
-目前并没用明确的确定的算法发现，下面记录的只是一些注意到的现象
+位宽还可以细到矩阵里的行。Qwen3.5-9B-Dash 的 Attention 把 K、V 对应的行保留为 INT8。Muse-Glimmer-1.5-30B-S 给高频 Token 的 Embedding 分 4 bit，其余行用 2-bit D4。推理时还可以把当前激活动态量化成 INT8，激活和权重的位宽可以分开选。
+
+#### 从模型文件反推位宽分布（没有公开完整的分配算法）
 
 以 Qwen4-35B-A3B-S 的模型文件为例。40 层，每层 256 个 Routed Experts，每个 Token 选 8 个。Gate + Up 和 Down 各有一个长度为 256 的 `bits_per_weight` 数组，相同下标对应同一个 Expert。
-
-源码见 [moe.rs 第 202–235 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L202-L235) 和 [第 287–301 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301)。
 
 **同一个 Expert 的两个 Projection**
 
@@ -346,6 +347,10 @@ $$
 
 Routed Experts 的 Trellis Codes 占 9.198 GB。加上每行的 Scale 和 Hadamard 变换用到的符号位，一共占 9.268 GB，折合 **2.302 bpw**。
 
+Uzu 分别加载 Gate + Up 和 Down，按每个 Expert 的位宽算出 Trellis Codes 的长度，解码时再用到 Code Scale 和 Row Scale。
+
+源码见 [moe.rs 第 202–235 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L202-L235) 和 [第 287–301 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301)。
+
 ## 3. 给定 Bit-width 后，怎么量化权重？
 
 ### Part 1. Incoherence Transform
@@ -360,9 +365,59 @@ $$
 x'=(H_{512}\otimes Q_5)(s\odot x)
 $$
 
-### Part 2. 舍入与误差补偿
+### Part 2. 如何表示和存储这些权重？
 
-这个部分要解决的问题就是给定 Bit-width 并且做完 Hadamard Transform 之后，怎么让权重量化产生的误差尽可能小。比如一个权重是 0.43，量化后只能表示成 0.4 或者 0.5，那么应该选择哪一个？
+给定 Bit-width 之后，我们到底能用这几个 bit 表示哪些数？比如同样是 4 bit，INT4 和 FP4 能表示的数有什么区别？
+
+#### 2.1 Group Quantization（分组量化）
+
+用 INT4 时，如果整个矩阵共用一个 Scale，少数几个很大的权重就可能把量化间隔拉大。每组单独算一个 Scale，取值范围小的组就可以用更小的间隔。
+
+那为什么不把组分得更小？下面这几个模型用非对称 INT4，每组还要存 16-bit Scale 和 4-bit Zero Point。组越小，每个权重分摊的开销就越大。
+
+| Group Size | 算上 Scale 和 Zero Point 后的平均位宽 | 代表模型 |
+| --- | --- | --- |
+| 32 | $4+20/32=4.625$ bpw | Qwen3.5-0.8B-M |
+| 64 | $4+20/64=4.3125$ bpw | d3-flash-M、LFM2.5-1.2B-Instruct-M |
+
+分组决定哪些权重共用 Scale。按编码怎么还原成权重，可以再分成 **4 类**。
+
+#### 2.2 Integer Quantization（整数量化）
+
+**分组整数** 用 $q$ 表示整数编码， $s$ 表示 Scale。对称量化时 $q$ 带符号， $\hat w=sq$。非对称量化先减去 Zero Point $z$， $\hat w=s(q-z)$。
+
+假设这一组用 INT4， $s=0.1$， $z=8$。编码 12 对应 $0.1\times(12-8)=0.4$，编码 13 对应 0.5。这两个编码是相邻的，所以这一组里没有介于 0.4 和 0.5 之间的可表示值。
+
+- Qwen3.5-0.8B-L 用对称 INT8，d3-flash-M 的 Transformer 矩阵用非对称 INT4。
+- **MLX Affine** 每组存 Scale 和 Bias，解码为 $\hat w=sq+b$，相邻两个值的间隔仍然是 $s$。Qwen3.5-9B-Dash 的 MLP 用 2-bit MLX Affine。Qwen4-35B-A3B-S 的 Speculator 也用这个格式量化 MLP。
+- **I3S4** 把 Scale 也压缩了。每个权重用 3 bit，每 64 个权重再存一个 4-bit 索引。用索引从 16 个系数里选一个，乘上 Row Scale 得到这一组的 Scale，再乘 $2q-7$ 还原权重。Qwen3.8-27B-S-6GiB 的输出层用的就是 I3S4。
+
+#### 2.3 Floating-point Quantization（浮点量化）
+
+INT4 在同一组里的取值间隔是固定的。下面两种 FP4 都用 1 个符号位、2 个指数位和 1 个尾数位。乘 Scale 之前，能表示的正数有 $0.5,1,1.5,2,3,4,6$，越靠近 0，取值越密。
+
+- **NVFP4** 每 16 个权重共用一个 FP8 Scale。Uzu 在加载一个投影时，还会为每个 Expert 读取一个 FP32 Global Scale。Inkling-2-Mini-M 第 0–19 层的 Routed Experts 用 NVFP4，第 20–23 层用 INT4。
+- **MXFP4** 每 32 个权重共用一个 Scale，8 个 bit 全用来存指数，所以 Scale 只能取 2 的整数次幂。Mirai 之外的一个例子是 OpenAI 的 gpt-oss-20b，它用 MXFP4 量化 MoE 权重。
+
+#### 2.4 Scalar Codebook Quantization（标量码本量化）
+
+如果权重大多集中在 0 附近，能不能在这个范围里多分几个可表示的值？
+
+以 3-bit **Lloyd-Max** 为例，码本里有 8 个数。先把每个样本分给离它最近的那个数，再用分到一起的样本的平均值更新这个数。反复调整后，样本越密集的地方，通常分到的值也越多。
+
+量化后，每个权重存一个 3-bit 索引，解码时查出一个值，再按组缩放。
+
+Lalamo 支持 Lloyd-Max，目前还没确认哪个 Mirai 模型用了它。社区版 varjosoft/Qwen3.6-35B-A3B-TQ3-native 用的是 3-bit 高斯 Lloyd-Max 码本。
+
+#### 2.5 Vector Codebook Quantization（向量码本量化）
+
+前面一个索引查出一个值。**D4 Lattice** 用一个 8-bit 索引从 256 个四维向量里选一个，一次查出 4 个值，再乘对应的 Scale。只算编码，平均位宽就是 $8/4=2$ bpw。
+
+d3-flash-S 和 Qwen3.8-27B-S-6GiB 的输入 Embedding 都用了 D4。看后一个模型，同样是查表，输入 Embedding 的 D4 查出的是 **4 个权重值**，输出层的 I3S4 查出的是 **1 个缩放系数**。
+
+### Part 3. 舍入与误差补偿
+
+前面的 INT4 例子里，编码 12 对应 0.4，编码 13 对应 0.5。现在有一个权重是 0.43，应该选哪一个，才能让量化对模型输出的影响尽可能小？
 
 1. **RTN** 把权重舍入到最近的可表示值。d3-flash-M 的输入 Embedding 和决策头都用 RTN。
 
@@ -370,24 +425,76 @@ $$
 
 3. **YAQA Error Feedback**
 
-前面 Sushi 的 LDLQ 在同一行里做误差补偿。一个权重量化后产生了误差，可以调整这一行里还没量化的权重。YAQA 还可以在同一列的不同行之间做补偿。
+假设我们有一个权重矩阵，每一行对应一个输出维度，每一列对应一个输入维度。
 
-**为什么不同行之间也能互相补偿？** 权重矩阵的每一行对应一个输出维度。假设输入是 1，同一列的两个权重分别是 0.43 和 0.84，下一层把两个输出相加，结果就是 $0.43+0.84=1.27$。
+```text
+              Input
+           x₁    x₂    x₃
+          ┌                 ┐
+Output y₁ │ w₁₁   w₁₂   w₁₃ │
+       y₂ │ w₂₁   w₂₂   w₂₃ │
+       y₃ │ w₃₁   w₃₂   w₃₃ │
+          └                 ┘
+```
 
-先把 0.84 舍入到 0.8，第二个输出就少了 0.04。回到前面的问题，0.43 应该选 0.4 还是 0.5？
+LDLQ 在 Calibration 阶段收集输入激活，计算 $H=X^\top X$，了解不同输入维度之间的相关性。
 
-| 0.43 舍入到 | 下一层的输出 | 绝对误差 |
-| --- | --- | --- |
-| 0.4 | 0.4 + 0.8 = 1.2 | 0.07 |
-| 0.5 | 0.5 + 0.8 = 1.3 | 0.03 |
+假设现在量化 $w_{33}$ 产生了误差，LDLQ 可以调整 $w_{31}$ 和 $w_{32}$ 来补偿。
 
-单看 0.43，选 0.4 更近。但如果想补回另一个输出少掉的 0.04，第一个权重的量化目标就变成了 $0.43+0.04=0.47$。这时选 0.5，下一层的输出反而更接近原来的结果。
+```text
+       w₁₁     w₁₂     w₁₃
+
+       w₂₁     w₂₂     w₂₃
+
+       w₃₁  ←  w₃₂  ←  w₃₃
+                        误差
+```
+
+但它没有考虑一个问题。如果不同输出维度之间也存在相关性，能不能利用其他行的权重补偿误差？
+这就是 YAQA 想解决的问题。
+
+YAQA 同时考虑输入和输出两个方向。
+
+```text
+       w₁₁     w₁₂     w₁₃
+                        ↑
+       w₂₁     w₂₂     w₂₃
+                        ↑
+       w₃₁  ←  w₃₂  ←  w₃₃
+                        误差
+```
+
+权重矩阵的每一行对应一个输出维度。假设输入是 1，同一列的两个权重分别是 0.43 和 0.84，下一层把两个输出相加，结果就是 $0.43+0.84=1.27$。
+
+现在先把 0.84 量化成 0.8，产生了 0.04 的误差。那么 0.43 应该量化成多少？
+
+|方法|第一个权重|第二个权重|下一层输出|误差|
+|---|--:|--:|--:|--:|
+|RTN|0.4|0.8|1.2|0.07|
+|YAQA 补偿示例|0.5|0.8|1.3|0.03|
+
+单看 0.43，选 0.4 更近。但如果想补回另一个输出少掉的 0.04，第一个权重的量化目标就变成了 $0.43+0.04=0.47$。这时选 0.5，下一层的输出反而更接近原来的结果。 这就是 Error Feedback。已经量化的权重产生的误差，会改变其他权重的量化目标。
 
 **YAQA 怎么知道该补多少？**
 
-上面两个输出直接相加，所以补偿系数是 1。实际模型里，后面的层可能把误差放大或缩小。Lalamo 用校准得到的 Fisher 统计量估计补偿系数。
+上面两个输出直接相加，所以补偿系数是 1。但是实际系数不会都是 1，而且 Transformer 有很多层。我们可以通过 Calibration 阶段的前向传播和反向传播收集统计量。
 
-对输入侧和输出侧的 Fisher 因子分别做分块 LDL 分解，去掉单位对角块。输入侧取下三角矩阵 $L$，输出侧转置得到上三角矩阵 $U$。用 $E=W-\hat W$ 表示原始权重和量化后重建权重的差，下一轮的量化目标为
+| 统计量 | 怎么得到 | 反映什么 |
+| --- | --- | --- |
+| Input Fisher | 前向传播收集输入激活 | 不同输入维度之间的相关性 |
+| Output Fisher | 反向传播收集该层输出的梯度 | 不同输出维度的变化如何共同影响最终预测 |
+
+简化后可以写成
+
+$$
+F_{\rm in}\approx \mathbb E[xx^\top],\qquad F_{\rm out}\approx \mathbb E[gg^\top]
+$$
+
+其中 $g$ 是模型预测结果的对数概率对该层输出的梯度。
+
+YAQA 利用这两个矩阵近似完整模型 KL Divergence 对当前层权重的 Hessian，从而估计量化误差应该往哪个方向补偿、补偿多少。
+
+后面我们会对两个 Fisher 因子分别做 LDL 分解，得到输入侧的补偿矩阵 $L$ 和输出侧的补偿矩阵 $U$。输入侧取下三角矩阵 $L$，输出侧转置得到上三角矩阵 $U$。用 $E=W-\hat W$ 表示原始权重和量化后重建权重的差，下一轮的量化目标为
 
 $$
 W_{\rm target}=W+EL+UE+UEL
@@ -400,32 +507,24 @@ $$
 Lalamo 传入校准统计量 `preconditioner` 后，有两种执行方式。
 
 - **Blockwise** 从右下角开始，沿反对角线逐批量化，用已量化 Block 的误差修正后续 Block。用于 Int 和 Lloyd-Max。
+
+```text
+┌───┬───┬───┐
+│ 5 │ 4 │ 3 │
+├───┼───┼───┤
+│ 4 │ 3 │ 2 │
+├───┼───┼───┤
+│ 3 │ 2 │ 1 │
+└───┴───┴───┘
+```
+
 - **Fixpoint** 先量化整个矩阵，再反复计算 $E$，按上式更新目标、重新量化。用于 MLX 和 Microfloat。
 
 在 d3-flash-M 的 INT4 G64 实验里，Transformer 矩阵从 RTN 改用 YAQA 后，平均 Teacher KL 从 0.07883 降到 0.00938。Qwen3.5-9B-Ambient 的视觉编码器也用 YAQA 做 INT8 量化。Qwen4 是否用了 YAQA 或 LDLQ 还无法确认。
 
-### Part 3. 分组量化和码本量化
-
-**给定 Bit-width 之后，我们到底能用这几个 bit 表示哪些浮点数？**
-
-用 $q$ 表示编码， $s$ 表示一组权重共用的 Scale。以非对称 INT4 为例，每组额外存 16-bit Scale 和 4-bit Zero Point。32 个权重一组占 $4+20/32=4.625$ bpw，64 个一组只占 4.3125 bpw。
-
-| 方法 | 编码怎么还原成权重 | 常用位置 |
-| --- | --- | --- |
-| 分组整数 | 对称量化用 $sq$，非对称量化用 $s(q-z)$。 | 线性层、Attention 投影 |
-| MLX Affine | 每组存 Scale 和 Bias，解码为 $sq+b$。 | 低位宽投影、Draft Model |
-| NVFP4 / MXFP4 | 4 bit 表示间距不等的浮点值，分组缩放。NVFP4 还用到全局 Scale。 | 线性层、MoE Expert |
-| Lloyd-Max | 编码查表得到非等距量化值。 | 标量量化 |
-| D4 Lattice | 一个字节查出 4 个值，编码占 2 bpw。 | Embedding |
-| I3S4 | 权重用 3 bit，每 64 个权重用一个 4-bit 索引查缩放系数，再乘 Row Scale。 | 输出投影 |
-
-**Mixed Precision** 还可以细到矩阵里的行。比如 K、V 对应的行保留 INT8，或给高频 Token 的 Embedding 分 4 bit，其余行用 D4。推理时还可以对当前激活动态做 INT8 量化，激活的位宽和权重的位宽可以分开选。
-
-**Mixed Bit-width Expert 加载**
-
-Uzu 按格式读取参数。INT4 读分组 Scale 和 Zero Point，NVFP4 读每 16 个权重共用的 FP8 Scale 和每个 Expert 的 FP32 Scale。Trellis 要先按每个 Expert 的位宽算出 Codes 的长度，再配合 Code Scale 和 Row Scale 解码。
-
 ### Part 4. Trellis Quantization
+
+前面 Sushi 已经介绍过 Trellis Quantization 的基本原理。Uzu 同样通过 Sliding Window 复用相邻权重的编码，但在初始状态的存储、位宽的组成以及 Computed Codebook 的实现上有所不同。下面主要介绍这些区别。
 
 初始状态有 **3 种存法**，其中 Tail-biting 在 Uzu 里又有 **2 种编码方式**。推理时用 Computed Codebook 从编码还原权重，离线量化时用 Trellis Search 从权重反过来找编码。
 
