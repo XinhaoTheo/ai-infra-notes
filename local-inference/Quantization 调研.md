@@ -274,7 +274,7 @@ Mirai 没有公开 Qwen4-35B-A3B-S 完整的离线量化 Pipeline。下面按方
 
 **Routing Weight**
 
-用 $r_{t,e}$ 表示 Router 为 Token $t$ 分配给 Expert $e$ 的权重。对同一层统计每个 Expert 的路由权重占比。Token $t$ 没选中 Expert $e$ 时，$r_{t,e}=0$。
+用 $r_{t,e}$ 表示 Router 为 Token $t$ 分配给 Expert $e$ 的权重。对同一层统计每个 Expert 的路由权重占比。Token $t$ 没选中 Expert $e$ 时， $r_{t,e}=0$。
 
 $$
 I_e=\frac{\sum_t r_{t,e}}{\sum_t\sum_j r_{t,j}}
@@ -290,27 +290,23 @@ $$
 D_{\mathrm{KL}}(P\Vert Q)=\sum_i P(i)\log\frac{P(i)}{Q(i)}
 $$
 
-一种比较方法是固定其他权重，只提高某个矩阵的位宽，看 KL 降了多少。KL 降得越多，增加位宽的收益越大。评估单位可以是矩阵、Expert 或一组层。分类任务可以直接比较候选答案的分布。具体到 Qwen4，模型卡只说在完整量化模型上测 KL，没说明怎么测单个 Expert 的收益。模型卡里的 0.1086 是整个模型的评测结果。
+一种比较方法是固定其他权重，只提高某个矩阵的位宽，看 KL 降了多少。KL 降得越多，增加位宽的收益越大。评估单位可以是矩阵、Expert 或一组层。分类任务可以直接比较候选答案的分布。
 
 ## 2. 如何在给定内存预算下分配 Bit-width？
 
-**分层预算**
+**分层预算（官方模型卡只公开了分配策略，没有公开完整的分配算法）**
 
 先定每层总预算，层内再给 Expert 的 Gate + Up 和 Down 分别选档。一种做法是第 12–23 层的预算增加 0.15 bpw，第 36–47 层减少 0.15 bpw。
 
-**按矩阵选档**
+**按矩阵选档（官方模型卡只公开了分配策略，没有公开完整的分配算法）**
 
 也可以限制权重文件总大小，每个矩阵从 1.5、1.75、2 bpw 里选，对应每 4 个权重新增 6、7、8 bit。初始状态和 Scale 另算。
-
-Lalamo 用 `rate` 估算开销，用分组极值或采样后的重建误差估计 `distortion`。这只能比较格式本身的误差，换到具体的 Expert 上还要看模型输出。
 
 **从模型文件反推位宽分布**
 
 目前并没用明确的确定的算法发现，下面记录的只是一些注意到的现象
 
-以 Qwen4-35B-A3B-S 的模型文件为例。40 层，每层 256 个 Routed Experts，每个 Token 选 8 个。
-
-Gate + Up 和 Down 各有一个长度为 256 的 `bits_per_weight` 数组，相同下标对应同一个 Expert。
+以 Qwen4-35B-A3B-S 的模型文件为例。40 层，每层 256 个 Routed Experts，每个 Token 选 8 个。Gate + Up 和 Down 各有一个长度为 256 的 `bits_per_weight` 数组，相同下标对应同一个 Expert。
 
 源码见 [moe.rs 第 202–235 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L202-L235) 和 [第 287–301 行](https://github.com/trymirai/uzu/blob/cce956fc21b9e40b1e31e7b992f70acdc42e8c18/crates/uzu-engine/src/encodable_block/mlp/moe.rs#L287-L301)。
 
@@ -354,33 +350,29 @@ Routed Experts 的 Trellis Codes 占 9.198 GB。加上每行的 Scale 和 Hadama
 
 ### Part 1. Incoherence Transform
 
-**Hadamard Transform** 和 Sushi 一样用来分散 Outlier。同层 Expert 的 Gate + Up 共用输入侧的符号，一个 Token 选中 8 个 Expert，输入侧的 H128 也只用做一次。做误差补偿时，校准统计量也要一起变换。
+Incoherence Transform 的目的就是通过正交变换，将这些特别大的值分散到其他维度，同时保持量化前的计算结果不变。
 
-**Kronecker Rotation** 适合维度不是 2 的幂的情况。比如把 2560 维输入排成 $512\times5$，沿两个方向分别乘 Hadamard 矩阵和小正交矩阵，就能完成旋转，不用存完整的 $2560\times2560$ 矩阵。
+1. **Hadamard Transform** 和 Sushi 一样用来分散 Outlier。同层 Expert 的 Gate + Up 共用输入侧的符号，一个 Token 选中 8 个 Expert，输入侧的 H128 也只用做一次。做误差补偿时，校准统计量也要一起变换。
+
+2. **Kronecker Rotation** 适合维度不是 2 的幂的情况。比如把 2560 维输入排成 $512\times5$，其中 512 是 2 的幂，可以使用 Hadamard Transform。剩下的 5 个维度使用一个小的正交矩阵进行旋转。这样就实现了整个 2560 维向量的旋转，同时不需要显式构造一个 2560×2560 的旋转矩阵。
 
 $$
 x'=(H_{512}\otimes Q_5)(s\odot x)
 $$
 
-这里 $s$ 是随机符号。
-
 ### Part 2. 舍入与误差补偿
 
-给定 Bit-width 并且做完 Hadamard Transform 之后，怎么让量化产生的误差尽可能小？比如一个权重是 0.43，量化后只能表示成 0.4 或者 0.5，应该选哪一个？
+这个部分要解决的问题就是给定 Bit-width 并且做完 Hadamard Transform 之后，怎么让权重量化产生的误差尽可能小。比如一个权重是 0.43，量化后只能表示成 0.4 或者 0.5，那么应该选择哪一个？
 
 1. **RTN** 把权重舍入到最近的可表示值。d3-flash-M 的输入 Embedding 和决策头都用 RTN。
 
-2. **Fisher 加权舍入**用校准时估计的 Fisher 信息矩阵比较不同的舍入组合，优先选择对模型预测分布影响较小的组合。
-
-Calibration 时可以从 Teacher 采样答案，用答案 $i$ 的对数概率对权重求梯度 $g_i$，用 $g_i g_i^\top$ 估计 Fisher。选项少时可以枚举，按概率加权得到 $F=\sum_i p_i g_i g_i^\top$。Qwen3.5-2B-S、Qwen3.5-4B-S 和 Qwen3.5-9B-S 都用 Fisher Sketch 给舍入误差加权。
+2. **Fisher 加权舍入**用校准时估计的 Fisher 信息矩阵来比较不同的舍入组合，优先选择对模型预测概率分布影响较小的组合。Qwen3.5-2B-S、Qwen3.5-4B-S 和 Qwen3.5-9B-S 都用 Fisher Sketch 给舍入误差加权。具体计算见[附录：如何估计 Fisher 信息矩阵](#fisher-estimation)。
 
 3. **YAQA Error Feedback**
 
 前面 Sushi 的 LDLQ 在同一行里做误差补偿。一个权重量化后产生了误差，可以调整这一行里还没量化的权重。YAQA 还可以在同一列的不同行之间做补偿。
 
-**为什么不同行之间也能互相补偿？**
-
-权重矩阵的每一行对应一个输出维度。假设输入是 1，同一列的两个权重分别是 0.43 和 0.84，下一层把两个输出相加，结果就是 $0.43+0.84=1.27$。
+**为什么不同行之间也能互相补偿？** 权重矩阵的每一行对应一个输出维度。假设输入是 1，同一列的两个权重分别是 0.43 和 0.84，下一层把两个输出相加，结果就是 $0.43+0.84=1.27$。
 
 先把 0.84 舍入到 0.8，第二个输出就少了 0.04。回到前面的问题，0.43 应该选 0.4 还是 0.5？
 
@@ -412,13 +404,11 @@ Lalamo 传入校准统计量 `preconditioner` 后，有两种执行方式。
 
 在 d3-flash-M 的 INT4 G64 实验里，Transformer 矩阵从 RTN 改用 YAQA 后，平均 Teacher KL 从 0.07883 降到 0.00938。Qwen3.5-9B-Ambient 的视觉编码器也用 YAQA 做 INT8 量化。Qwen4 是否用了 YAQA 或 LDLQ 还无法确认。
 
-4. **低秩残差补偿**
-
-也可以等权重量化完，再用截断 SVD 把剩余的误差 $E$ 近似成两个小矩阵的乘积。推理时把这部分结果加回来，代价是额外存储这两个矩阵。
-
 ### Part 3. 分组量化和码本量化
 
-用 $q$ 表示编码，$s$ 表示一组权重共用的 Scale。以非对称 INT4 为例，每组额外存 16-bit Scale 和 4-bit Zero Point。32 个权重一组占 $4+20/32=4.625$ bpw，64 个一组只占 4.3125 bpw。
+**给定 Bit-width 之后，我们到底能用这几个 bit 表示哪些浮点数？**
+
+用 $q$ 表示编码， $s$ 表示一组权重共用的 Scale。以非对称 INT4 为例，每组额外存 16-bit Scale 和 4-bit Zero Point。32 个权重一组占 $4+20/32=4.625$ bpw，64 个一组只占 4.3125 bpw。
 
 | 方法 | 编码怎么还原成权重 | 常用位置 |
 | --- | --- | --- |
@@ -437,57 +427,66 @@ Uzu 按格式读取参数。INT4 读分组 Scale 和 Zero Point，NVFP4 读每 1
 
 ### Part 4. Trellis Quantization
 
-**初始状态**
+初始状态有 **3 种存法**，其中 Tail-biting 在 Uzu 里又有 **2 种编码方式**。推理时用 Computed Codebook 从编码还原权重，离线量化时用 Trellis Search 从权重反过来找编码。
 
-- 连续编码每行存一次 16-bit 初始状态，后面每步只存移入的 bit。
-- 分块重启把权重分成 64 或 128 个一组，每组单独存初始状态，方便独立解码。
-- **Tail-biting** 和 Sushi 一样首尾相接，省掉单独存储初始状态的开销。QTIP 参考实现 先把序列循环移动半段，跑一次 Viterbi 确定重叠的 bit，再按原顺序带着约束搜索。Mirai 的具体搜索实现还没公开。
+#### 4.1 初始状态怎么存？
 
-**Coarse Bits 和 Fine Bits**
+从第二个窗口开始，每一步都能复用上一个窗口里的部分 bit。第一个窗口缺的 bit 从哪里来？
 
-Sushi 的 PAIR1 每步解码 2 个权重。这里每步解码 4 个，$16\times16$ 的 Tile 需要 64 步。
+| 方法 | 第一个窗口怎么得到 | 代表模型 |
+| --- | --- | --- |
+| **Continuous（按行连续编码）** | 每行开头存一个完整的 16-bit 窗口，行内后续每步只存新移入的 bit。 | Qwen3.8-Flash-Next-S-small-experimental |
+| **Restart（分块重启）** | 每 64 或 128 个权重存一个完整的 16-bit 窗口。每块都能独立解码，但要多存几次初始状态。 | d3-flash-S 和 Flint-S 都用到了 Restart-64 |
+| **Tail-biting（首尾相接）** | 和 Sushi 一样，从这段编码的末尾补齐第一个窗口，省掉单独存储初始状态的开销。 | Qwen4-35B-A3B-S、Muse-Glimmer-1.5-30B-S |
 
-matmul_b.rs 里，4 个权重共用窗口新移入的 `coarse_bits`，每个权重再单独分到 `fine_bits`。
+#### 4.2 每个窗口新增的 bit 怎么分？
+
+Sushi 的 PAIR1 每步解码 2 个权重，Uzu 的 Tail-biting 每步解码 4 个。一个 $16\times16$ 的 Tile 一共需要 64 步。
+
+- **Coarse Bits** 是每步移入窗口的 $C$ 个 bit，4 个权重共用。
+- **Fine Bits** 是每个权重单独分到的 $F$ 个 bit，只修正这个权重，不进入窗口。
+
+每步一共存 $C+4F$ 个 bit，解码出 4 个权重，所以编码的平均位宽为
 
 $$
-\mathrm{BPW}=\frac{\text{coarse bits}}{4}+\text{fine bits}
+\mathrm{BPW}=\frac{C+4F}{4}=\frac{C}{4}+F
 $$
 
-| 平均位宽 | 每步新增的 Coarse Bits | 每个权重的 Fine Bits | 每步总共新增的 bit 数 |
-| --- | ---: | ---: | ---: |
-| 2 bpw | 8 | 0 | 8 |
-| 2.5 bpw | 10 | 0 | 10 |
-| 3 bpw | 12 | 0 | 12 |
-| 3.5 bpw | 6 | 2 | 14 |
-| 4 bpw | 8 | 2 | 16 |
-| 5 bpw | 8 | 3 | 20 |
+`matmul_b.rs` 里按有没有 Fine Bits 区分这两种编码。Qwen4-35B-A3B-S 第 6 层的 Expert 14 两种都用到了。
+
+| 编码方式 | 每步怎么分配 | 平均位宽 | 对应的权重 |
+| --- | --- | --- | --- |
+| **Coarse Only**（$F=0$） | 4 个权重共用 8 bit | $8/4=2$ bpw | Gate + Up |
+| **Coarse + Fine**（$F>0$） | 共用 6 bit，每个权重再分 2 bit | $(6+4\times2)/4=3.5$ bpw | Down |
 
 ![每一步解码 4 个权重。Coarse Bits 移入窗口，由 4 个权重共用；Fine Bits 每个权重各有一份，不进入窗口。](pics/uzu-coarse-fine-bits.svg)
 
-窗口大小也和 `coarse_bits` 有关。`coarse_bits` 不超过 6 时窗口是 24 bit，其余情况是 32 bit，所以上表里只有 3.5 bpw 用的是 24-bit 窗口。
+为什么 3.5 bpw 的窗口比 2 bpw 还小？窗口大小只看 $C$。 $C\leq 6$ 时用 24-bit 窗口，否则用 32-bit 窗口。3.5 bpw 每步新增 14 bit，只有 6 bit 移入窗口。
 
-**Computed Codebook**
+#### 4.3 Computed Codebook 怎么把编码还原成权重？
 
-沿用前面的位宽分布案例，取第 0 层 Expert 0 的 Gate + Up 的第一个 Tile，看 CPU 代码怎么解码。
+和 Sushi 一样，Uzu 用固定的函数直接算出码本里的值，省掉整张表的存储空间。
 
-2 bpw 用 32-bit 窗口。下面是前三个窗口。
+先看 **Coarse Only**。取 Qwen4-35B-A3B-S 第 0 层 Expert 0 的 Gate + Up 的第一个 Tile。它用的是 2 bpw，窗口有 32 bit，每步新增 8 bit。
 
 ![Tile 编码以 B9 D3 1D 开头，以 5D 9F 38 结尾。Window 0 由末尾的 5D 9F 38 和开头的 B9 组成，之后窗口每次右移 8 bit，依次读入 D3 和 1D。](pics/uzu-sliding-window.svg)
 
-第一个窗口从 Tile 末尾取 24 bit，每步新增 8 bit。这里 `fine_bits = 0`，直接对窗口做整数哈希。
+第一个窗口的 `5D 9F 38` 来自 Tile 末尾，`B9` 来自开头。第二个窗口沿用 `9F 38 B9`，再移入 `D3`。
+
+Uzu 根据当前位置选取一个常数，对窗口做整数哈希。把结果拆成 4 个字节，就得到 4 个整数 $q_i$。
 
 ```rust
 let h = state.wrapping_mul(HASH[phase]);
 return (h & 0x87878787).wrapping_mul(0x11).wrapping_add(h).to_le_bytes();
 ```
 
-把结果拆成 4 个整数，分别减去 Center，再乘矩阵和行的 Scale，得到旋转后的权重。
+每个 $q_i$ 减去 Center，再乘 Code Scale 和当前行的 Row Scale，就得到旋转后的权重。
 
 $$
 \hat w_i=(q_i-\mathrm{Center})\times S_{\mathrm{code}}\times S_{\mathrm{row}}
 $$
 
-这里 $\mathrm{Center}=32347/256$， $S_{\mathrm{code}}\approx 0.01878815$， $S_{\mathrm{row}}=0.02734375$。前两个窗口的解码结果如下。
+这里 $\mathrm{Center}=32347/256$， $S_{\mathrm{code}}\approx 0.01878815$， $S_{\mathrm{row}}=0.02734375$。
 
 ![Window 0 的 5D9F38B9 经过整数哈希得到 182、152、134、26，减去 Center 再乘两个 Scale，得到 4 个重建权重。](pics/uzu-decode.svg)
 
@@ -496,7 +495,17 @@ $$
 | 0      | `[182, 152, 134, 26]`  | `[0.02859, 0.01317, 0.00393, -0.05156]` |
 | 1      | `[134, 157, 238, 155]` | `[0.00393, 0.01574, 0.05736, 0.01472]`  |
 
-有 Fine Bits 时还要合并每个权重的修正值。
+**Coarse + Fine** 多了逐个修正的过程。以 3.5 bpw 为例，窗口先生成 4 个粗略值 $c_i$，每个权重再用自己的 2 个 Fine Bits 选一个修正量，加上 0、4、8 或 12，得到 $q_i$。之后同样用这一档的 Center 和 Scale 还原权重。Qwen4-35B-A3B-S 第 6 层 Expert 14 的 Down 就用这种方式解码。
+
+#### 4.4 Trellis Search 怎么选出这串编码？
+
+离线量化时，已知原始权重，怎么选每步新增的 bit，才能让整段权重的重建误差尽可能小？
+
+**Viterbi Search** 和前面 Sushi 的思路一样。相邻窗口有重叠，这一步怎么选会影响下一步。两条路径在同一步到达相同的窗口状态，后面能选的编码就一样，只需保留累计误差较小的那条。最后从误差最小的终点回溯，得到整串编码。
+
+为了让首尾相接，QTIP 先把权重序列循环移动半段，跑一次 Viterbi，确定首尾共用的 bit。再恢复原顺序，固定这些 bit 重新搜索。代表模型有 QTIP 团队发布的 Llama-2-7b-QTIP-2Bit。
+
+Qwen4-35B-A3B-S 的模型文件能确认它用了 Tail-biting。Mirai 没有公开这一步的搜索代码，是否也跑了两次 Viterbi 还无法确认。
 
 ### Part 5. Quantization-aware Distillation
 
@@ -553,3 +562,21 @@ $$
 $$
 
 对于给定的校准数据， $X^\top X$ 是这个单通道重构损失的精确 Hessian。这里的近似在于，我们用有限的校准样本来估计 Expert 在实际输入分布下对量化误差的敏感程度。
+
+<a name="fisher-estimation"></a>
+
+## Fisher Information Matrix 是怎么得到的？
+
+假设给量化前的模型（Teacher）一道二选一的题，它给 A 的概率是 80%，给 B 的概率是 20%。我们关心的是：**如果把几个权重稍微改一点，模型给 A 和 B 的概率会变多少？**
+
+先看 A。对 $\log p_A$ 做一次反向传播，就能得到一组梯度 $g_A$。其中每个数对应一个权重，绝对值越大，说明单独微调这个权重时，A 的对数概率变化越大。对 B 也做一次，就得到了 $g_B$。
+
+接下来，把每个答案的梯度写成列向量，乘以它自己的转置，再按 Teacher 给出的概率加权平均：
+
+$$
+F=0.8\,g_Ag_A^\top+0.2\,g_Bg_B^\top
+$$
+
+为什么要这样乘？看矩阵的**对角线**，每个梯度都被平方了。即使同一个权重让 A 的概率上升、B 的概率下降，这两种影响也不会在平均时相互抵消。**非对角线**则记录两个权重的梯度乘积，能帮我们判断：两个权重一起舍入时，它们对答案概率的影响会相互放大，还是相互抵消？
+
+选项少时，可以像上面这样逐个计算。如果要预测下一个 Token，候选项可能有几万个，就可以按 Teacher 给出的概率抽样，只对抽到的 Token 计算 $g_i g_i^\top$，再对多次抽样和多条校准数据取平均，估计出 Fisher。矩阵太大时，还可以用 Fisher Sketch 压缩这些统计量，用来比较不同舍入组合对模型输出的影响。
