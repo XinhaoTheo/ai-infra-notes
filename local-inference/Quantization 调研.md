@@ -8,7 +8,7 @@
 
 | 阶段 | 方法 | 具体怎么做 |
 | --- | --- | --- |
-| 校准 | 激活统计 | 收集路由权重和 Expert 输出，用各投影的输入激活 $X$ 估计 Hessian（$X^\top X$）。 |
+| 校准 | 激活统计 | 收集路由权重和 Expert 输出，用各投影的输入激活 $X$ 估计 Hessian（ $X^\top X$ ）。 |
 | 评估重要性 | Fisher Proxy | 把路由权重的平方乘以 Expert 输出的能量，再对所有校准 Token 求和。 |
 | 分配位宽 | 多选背包（MCKP） | 按每增加一字节能减少的估计误差排序，优先给收益高的 Expert 升档。 |
 | 变换权重 | Hadamard Transform | 分散权重中的 Outlier，把 Hessian 变换到相同的坐标系。 |
@@ -365,6 +365,8 @@ $$
 x'=(H_{512}\otimes Q_5)(s\odot x)
 $$
 
+![2560 维向量先翻转符号，再重排成 512 行 5 列。每一列做 512 维 Hadamard 变换，每一行乘 5×5 的正交矩阵 Q，最后展平。](pics/uzu-kronecker-rotation.svg)
+
 ### Part 2. 如何表示和存储这些权重？
 
 给定 Bit-width 之后，我们到底能用这几个 bit 表示哪些数？比如同样是 4 bit，INT4 和 FP4 能表示的数有什么区别？
@@ -409,6 +411,10 @@ INT4 在同一组里的取值间隔是固定的。下面两种 FP4 都用 1 个�
 
 Lalamo 支持 Lloyd-Max，目前还没确认哪个 Mirai 模型用了它。社区版 varjosoft/Qwen3.6-35B-A3B-TQ3-native 用的是 3-bit 高斯 Lloyd-Max 码本。
 
+把 INT4、FP4 和 3-bit Lloyd-Max 缩放到相同范围，可以看出它们能表示的值怎么分布。
+
+![INT4 的 16 个值等间隔排列，FP4 的值越靠近 0 越密，3-bit Lloyd-Max 的 8 个值由数据分布决定。](pics/uzu-representable-values.svg)
+
 #### 2.5 Vector Codebook Quantization（向量码本量化）
 
 前面一个索引查出一个值。**D4 Lattice** 用一个 8-bit 索引从 256 个四维向量里选一个，一次查出 4 个值，再乘对应的 Scale。只算编码，平均位宽就是 $8/4=2$ bpw。
@@ -427,42 +433,16 @@ d3-flash-S 和 Qwen3.8-27B-S-6GiB 的输入 Embedding 都用了 D4。看后一�
 
 假设我们有一个权重矩阵，每一行对应一个输出维度，每一列对应一个输入维度。
 
-```text
-              Input
-           x₁    x₂    x₃
-          ┌                 ┐
-Output y₁ │ w₁₁   w₁₂   w₁₃ │
-       y₂ │ w₂₁   w₂₂   w₂₃ │
-       y₃ │ w₃₁   w₃₂   w₃₃ │
-          └                 ┘
-```
-
 LDLQ 在 Calibration 阶段收集输入激活，计算 $H=X^\top X$，了解不同输入维度之间的相关性。
 
-假设现在量化 $w_{33}$ 产生了误差，LDLQ 可以调整 $w_{31}$ 和 $w_{32}$ 来补偿。
-
-```text
-       w₁₁     w₁₂     w₁₃
-
-       w₂₁     w₂₂     w₂₃
-
-       w₃₁  ←  w₃₂  ←  w₃₃
-                        误差
-```
+假设现在量化 $w_{33}$ 产生了误差，LDLQ 可以调整同一行的 $w_{31}$ 和 $w_{32}$ 来补偿，见下图左侧。
 
 但它没有考虑一个问题。如果不同输出维度之间也存在相关性，能不能利用其他行的权重补偿误差？
 这就是 YAQA 想解决的问题。
 
-YAQA 同时考虑输入和输出两个方向。
+YAQA 同时考虑输入和输出两个方向，见下图右侧。
 
-```text
-       w₁₁     w₁₂     w₁₃
-                        ↑
-       w₂₁     w₂₂     w₂₃
-                        ↑
-       w₃₁  ←  w₃₂  ←  w₃₃
-                        误差
-```
+![w33 产生量化误差后，LDLQ 只能用同一行的 w31、w32 补偿。YAQA 还可以用同一列的 w13、w23，以及交叉方向的其他权重。](pics/uzu-yaqa-feedback.svg)
 
 权重矩阵的每一行对应一个输出维度。假设输入是 1，同一列的两个权重分别是 0.43 和 0.84，下一层把两个输出相加，结果就是 $0.43+0.84=1.27$。
 
@@ -508,17 +488,9 @@ Lalamo 传入校准统计量 `preconditioner` 后，有两种执行方式。
 
 - **Blockwise** 从右下角开始，沿反对角线逐批量化，用已量化 Block 的误差修正后续 Block。用于 Int 和 Lloyd-Max。
 
-```text
-┌───┬───┬───┐
-│ 5 │ 4 │ 3 │
-├───┼───┼───┤
-│ 4 │ 3 │ 2 │
-├───┼───┼───┤
-│ 3 │ 2 │ 1 │
-└───┴───┴───┘
-```
-
 - **Fixpoint** 先量化整个矩阵，再反复计算 $E$，按上式更新目标、重新量化。用于 MLX 和 Microfloat。
+
+![左侧为 Blockwise，从右下角开始沿反对角线逐批量化。右侧为 Fixpoint，量化整个矩阵、算误差、更新目标，循环到结果不再变化。](pics/uzu-yaqa-order.svg)
 
 在 d3-flash-M 的 INT4 G64 实验里，Transformer 矩阵从 RTN 改用 YAQA 后，平均 Teacher KL 从 0.07883 降到 0.00938。Qwen3.5-9B-Ambient 的视觉编码器也用 YAQA 做 INT8 量化。Qwen4 是否用了 YAQA 或 LDLQ 还无法确认。
 
@@ -538,6 +510,8 @@ Lalamo 传入校准统计量 `preconditioner` 后，有两种执行方式。
 | **Restart（分块重启）** | 每 64 或 128 个权重存一个完整的 16-bit 窗口。每块都能独立解码，但要多存几次初始状态。 | d3-flash-S 和 Flint-S 都用到了 Restart-64 |
 | **Tail-biting（首尾相接）** | 和 Sushi 一样，从这段编码的末尾补齐第一个窗口，省掉单独存储初始状态的开销。 | Qwen4-35B-A3B-S、Muse-Glimmer-1.5-30B-S |
 
+![Continuous 每行存一个 16-bit 窗口，Restart 每 64 或 128 个权重存一个，Tail-biting 用编码末尾的 bit 补齐第一个窗口。](pics/uzu-trellis-initial-state.svg)
+
 #### 4.2 每个窗口新增的 bit 怎么分？
 
 Sushi 的 PAIR1 每步解码 2 个权重，Uzu 的 Tail-biting 每步解码 4 个。一个 $16\times16$ 的 Tile 一共需要 64 步。
@@ -555,8 +529,8 @@ $$
 
 | 编码方式 | 每步怎么分配 | 平均位宽 | 对应的权重 |
 | --- | --- | --- | --- |
-| **Coarse Only**（$F=0$） | 4 个权重共用 8 bit | $8/4=2$ bpw | Gate + Up |
-| **Coarse + Fine**（$F>0$） | 共用 6 bit，每个权重再分 2 bit | $(6+4\times2)/4=3.5$ bpw | Down |
+| **Coarse Only**（ $F=0$ ） | 4 个权重共用 8 bit | $8/4=2$ bpw | Gate + Up |
+| **Coarse + Fine**（ $F>0$ ） | 共用 6 bit，每个权重再分 2 bit | $(6+4\times2)/4=3.5$ bpw | Down |
 
 ![每一步解码 4 个权重。Coarse Bits 移入窗口，由 4 个权重共用；Fine Bits 每个权重各有一份，不进入窗口。](pics/uzu-coarse-fine-bits.svg)
 
@@ -601,6 +575,8 @@ $$
 离线量化时，已知原始权重，怎么选每步新增的 bit，才能让整段权重的重建误差尽可能小？
 
 **Viterbi Search** 和前面 Sushi 的思路一样。相邻窗口有重叠，这一步怎么选会影响下一步。两条路径在同一步到达相同的窗口状态，后面能选的编码就一样，只需保留累计误差较小的那条。最后从误差最小的终点回溯，得到整串编码。
+
+![两条路径到达同一个窗口状态，后面能选的编码相同，所以保留累计误差 0.05 的路径，丢弃 0.09 的路径。](pics/uzu-viterbi-merge.svg)
 
 为了让首尾相接，QTIP 先把权重序列循环移动半段，跑一次 Viterbi，确定首尾共用的 bit。再恢复原顺序，固定这些 bit 重新搜索。代表模型有 QTIP 团队发布的 Llama-2-7b-QTIP-2Bit。
 
