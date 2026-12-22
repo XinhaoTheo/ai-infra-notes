@@ -368,11 +368,11 @@ $$
 
 给定 Bit-width 并且做完 Hadamard Transform 之后，怎么让量化产生的误差尽可能小？比如一个权重是 0.43，量化后只能表示成 0.4 或者 0.5，应该选哪一个？
 
-1. **RTN** 把权重舍入到最近的可表示值。
+1. **RTN** 把权重舍入到最近的可表示值。d3-flash-M 的输入 Embedding 和决策头都用 RTN。
 
 2. **Fisher 加权舍入**用校准时估计的 Fisher 信息矩阵比较不同的舍入组合，优先选择对模型预测分布影响较小的组合。
 
-Calibration 时可以从 Teacher 采样答案，用答案 $i$ 的对数概率对权重求梯度 $g_i$，用 $g_i g_i^\top$ 估计 Fisher。选项少时可以枚举，按概率加权得到 $F=\sum_i p_i g_i g_i^\top$。也可以用 Fisher Sketch 压缩这些统计量，给舍入误差加权。
+Calibration 时可以从 Teacher 采样答案，用答案 $i$ 的对数概率对权重求梯度 $g_i$，用 $g_i g_i^\top$ 估计 Fisher。选项少时可以枚举，按概率加权得到 $F=\sum_i p_i g_i g_i^\top$。Qwen3.5-2B-S、Qwen3.5-4B-S 和 Qwen3.5-9B-S 都用 Fisher Sketch 给舍入误差加权。
 
 3. **YAQA Error Feedback**
 
@@ -410,7 +410,7 @@ Lalamo 传入校准统计量 `preconditioner` 后，有两种执行方式。
 - **Blockwise** 从右下角开始，沿反对角线逐批量化，用已量化 Block 的误差修正后续 Block。用于 Int 和 Lloyd-Max。
 - **Fixpoint** 先量化整个矩阵，再反复计算 $E$，按上式更新目标、重新量化。用于 MLX 和 Microfloat。
 
-在 d3-flash-M 的 INT4 G64 实验里，Transformer 矩阵用 YAQA，Embedding 和决策头仍用 RTN，平均 Teacher KL 从全用 RTN 的 0.07883 降到 0.00938。Qwen4 是否用了 YAQA 或 LDLQ 还无法确认。
+在 d3-flash-M 的 INT4 G64 实验里，Transformer 矩阵从 RTN 改用 YAQA 后，平均 Teacher KL 从 0.07883 降到 0.00938。Qwen3.5-9B-Ambient 的视觉编码器也用 YAQA 做 INT8 量化。Qwen4 是否用了 YAQA 或 LDLQ 还无法确认。
 
 4. **低秩残差补偿**
 
