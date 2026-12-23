@@ -31,6 +31,14 @@ Mirai 没有公开 Qwen4-35B-A3B-S 完整的离线量化流程。下面按阶段
 | 精度恢复 | QAT、Quantization-aware Distillation | 训练时模拟量化误差。蒸馏时对齐 Teacher 的输出，调整 Scale、Norm 或权重。 |
 | 推理解码 | Computed Codebook | 按 Expert 的位宽读取编码，用窗口状态和 Scale 重建 Trellis 权重。 |
 
+**lithos-metal**
+
+打包时可以把 BF16 / FP32 权重量化成 INT4、INT8、FP8 或 NVFP4。直接根据权重计算量化参数，不需要额外的校准数据。
+
+**Splash**
+
+目前没找到独立的通用离线量化 Pipeline。Splash 主要对已有的量化权重做 Repack，也会在加载时量化部分浮点权重，推理时还可以量化 Activation 和 KV Cache。
+
 # Sushi
 
 Bento 是 Sushi 的离线量化工具，STQ（Sushi Trellis Quant）是它使用的量化算法。
@@ -590,6 +598,56 @@ QAT 在训练时考虑量化误差。用 Teacher 的输出指导量化模型继�
 - **权重也参与训练时**，一种做法是用直通估计器传递舍入操作的梯度，Muon 更新权重，AdamW 更新 Scale 和 Zero Point。
 
 有些版本只做 PTQ。Qwen4 的模型卡 确认 PTQ 后还做了蒸馏，没说明更新了哪些参数。
+
+# lithos-metal
+
+lithos-metal 采用 Weight-only Post-Training Quantization（PTQ），直接根据权重本身的数值分布计算量化参数，不需要额外的 Calibration Dataset。
+
+## 1. Quantization Pipeline
+
+```
+         BF16 / FP32 Weights
+                  ↓
+          选择 Quantization Format
+                  ↓
+          选择需要量化的矩阵
+                  ↓
+             权重分组
+                  ↓
+          计算 Scale / Bias
+                  ↓
+         Rounding & Clipping
+                  ↓
+           Weight Packing
+                  ↓
+          Quantized Weights
+```
+
+## 2. 支持哪些量化方法？
+
+| 量化方法 | Group Size | Scale |
+| --- | ---: | --- |
+|INT4 Affine|默认 64|BF16 Scale + BF16 Bias|
+|INT8|32|FP16 Scale|
+|FP8 E4M3|整个矩阵|FP32 Scale|
+|NVFP4|16|FP8 Group Scale + FP32 Global Scale|
+
+lithos-metal 允许用户通过两个参数指定量化策略。
+
+- `--quantize` 指定目标量化格式。
+- `--quantize-keep` 指定哪些矩阵保留原始精度。
+
+例如官方发布的 [Qwen3.8-27B-DSpark-NVFP4](https://huggingface.co/LithosAI/Qwen3.8-27B-DSpark-NVFP4)，其中 37 个矩阵使用 NVFP4，Markov W1 保留 BF16，Normalization 和 Confidence 相关参数保留原始精度。
+
+目前在公开代码中没有发现基于 Fisher、KL Divergence 或 Hessian 自动分配位宽的算法，也没有发现类似 LDLQ、YAQA 的误差反馈机制。
+
+# Splash
+
+目前在 Splash 的公开代码里没有找到独立的通用离线量化 Pipeline。和量化相关的实现主要有三部分。
+
+- **Weight Repacking** 重新排列已有量化模型的权重，适配 Metal Kernel。
+- **加载时量化** 开启 `--weights auto` 后，部分 BF16 / FP16 权重会转成 Q8_0。DFlash Draft Model 的 BF16 投影矩阵默认就会转成 INT4 Affine，每 64 个权重一组。
+- **运行时量化** 部分 Prefill Kernel 会把 Activation 动态量化成 INT8，KV Cache 也可以单独选择量化格式。
 
 # Appendix
 
