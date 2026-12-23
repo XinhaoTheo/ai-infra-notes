@@ -605,23 +605,7 @@ lithos-metal 采用 Weight-only Post-Training Quantization（PTQ），直接根�
 
 ## 1. Quantization Pipeline
 
-```
-         BF16 / FP32 Weights
-                  ↓
-          选择 Quantization Format
-                  ↓
-          选择需要量化的矩阵
-                  ↓
-             权重分组
-                  ↓
-          计算 Scale / Bias
-                  ↓
-         Rounding & Clipping
-                  ↓
-           Weight Packing
-                  ↓
-          Quantized Weights
-```
+![lithos-metal 打包时先选格式和要量化的矩阵，再分组、算 Scale 和 Bias、舍入截断，最后打包。被 --quantize-keep 排除的矩阵保留原精度。](pics/lithos-quantization-pipeline.svg)
 
 ## 2. 支持哪些量化方法？
 
@@ -631,6 +615,8 @@ lithos-metal 采用 Weight-only Post-Training Quantization（PTQ），直接根�
 |INT8|32|FP16 Scale|
 |FP8 E4M3|整个矩阵|FP32 Scale|
 |NVFP4|16|FP8 Group Scale + FP32 Global Scale|
+
+![NVFP4 每 16 个权重一组，INT8 每 32 个一组，INT4 Affine 默认每 64 个一组，FP8 E4M3 整个矩阵共用一个 Scale。](pics/lithos-quantization-groups.svg)
 
 lithos-metal 允许用户通过两个参数指定量化策略。
 
@@ -648,6 +634,8 @@ lithos-metal 允许用户通过两个参数指定量化策略。
 - **Weight Repacking** 重新排列已有量化模型的权重，适配 Metal Kernel。
 - **加载时量化** 开启 `--weights auto` 后，部分 BF16 / FP16 权重会转成 Q8_0。DFlash Draft Model 的 BF16 投影矩阵默认就会转成 INT4 Affine，每 64 个权重一组。
 - **运行时量化** 部分 Prefill Kernel 会把 Activation 动态量化成 INT8，KV Cache 也可以单独选择量化格式。
+
+![加载权重时，已量化的权重只做 Repack，部分浮点权重转成 Q8_0，Draft 投影矩阵转成 INT4 Affine。推理时 Activation 可以动态量化成 INT8，KV Cache 默认用 INT8。](pics/splash-quantization-stages.svg)
 
 # Appendix
 
